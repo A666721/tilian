@@ -19,7 +19,7 @@ export function mount(el, ctx) {
           </div>
           <div class="bank-row-meta" style="margin-top:6px;gap:4px">${TYPE_ORDER.filter((t) => b.typeCounts && b.typeCounts[t]).map((t) => `<span class="badge badge-${t}">${typeLabel(t)} ${b.typeCounts[t]}</span>`).join('')}</div>
         </div>
-        <button class="icon-btn" type="button" data-del="${b.id}" aria-label="删除题库">${icon('trash')}</button>
+        <button class="small-btn del-btn" type="button" data-del="${b.id}" aria-label="删除题库">${icon('trash')}删除</button>
       </div>`).join('');
 
     el.innerHTML = `

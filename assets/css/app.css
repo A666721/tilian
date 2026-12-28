@@ -218,6 +218,8 @@ body.has-bottombar #view { padding-bottom: calc(76px + var(--safe-bottom)); }
 .action-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--card); border-radius: var(--r); box-shadow: var(--shadow); border: 1px solid rgba(228, 233, 240, .7); margin-bottom: 10px; cursor: pointer; }
 .action-row .quick-ic { flex: 0 0 42px; }
 .action-row-main { flex: 1; min-width: 0; }
+.del-btn { display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto; height: 32px; padding: 0 9px; font-size: 12.5px; color: var(--bad); background: var(--bad-soft); border-color: #F2D3CB; }
+.del-btn .ic { width: 15px; height: 15px; }
 .action-row-title { font-weight: 700; font-size: 15px; }
 .action-row-sub { font-size: 12.5px; color: var(--muted); margin-top: 1px; }
 

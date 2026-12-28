@@ -73,7 +73,8 @@ export function mount(el, ctx) {
         <span class="muted">${icon('right')}</span>
       </div>
       ${ps ? `<div class="q-tip" style="text-align:center;margin-top:6px"><a href="javascript:void(0)" data-act="restartSeq">从头开始顺序练习</a></div>` : ''}
-      <div class="home-note">题库数据保存在本机，删除前请确认</div>`;
+      <button class="btn btn-danger btn-block" type="button" data-act="delete" style="margin-top:18px">${icon('trash')}删除这个题库</button>
+      <div class="home-note">删除会同时清掉该题库的错题记录与笔记，操作前会再次确认</div>`;
 
     // 记录点击时的题库快照（防止列表刷新后引用失效）
     el.querySelectorAll('.action-row').forEach((row) => row.setAttribute('data-bank', bankId));
