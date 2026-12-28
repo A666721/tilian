@@ -3,7 +3,7 @@
 把 HTML 题库装进手机，离线刷题：**导入 HTML、搜索题干与选项、点题看答案解析、顺序练习、题型练习、模拟考试、错题本、笔记**。全部数据保存在本机，不联网、不申请任何权限。
 
 - **Android 安装包（APK）**：见 [Releases](https://github.com/A666721/tilian/releases/latest)（每次推送 main 分支后由 GitHub Actions 自动构建，文件名 `tilian.apk`）
-- **网页版（PWA，可添加到主屏幕）**：<https://a666721.github.io/tilian/>（首次使用需在仓库 `Settings → Pages` 里把 Source 选为 `Deploy from a branch → main → / (root)`）
+- **网页版（PWA，可添加到主屏幕）**：<https://a666721.github.io/tilian/>（GitHub Pages 已开启，推送 main 自动更新；手机 Chrome 菜单「添加到主屏幕」后可全屏离线使用）
 - 详细方案文档见仓库同级目录中的 `HTML题库刷题App跨平台方案设计.docx`（未入库）
 
 ## 功能
