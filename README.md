@@ -18,6 +18,7 @@
 | 模拟考试 | 随机组卷、倒计时（按时间戳计算，切后台不丢）、答题卡、标记、交卷自动判分、成绩报告与逐题回顾 |
 | 错题本 | 练习 / 考试答错自动收录；记录错误次数与最近错误时间；可重做、移出、标记已掌握（错题重做连续答对 2 次自动标记） |
 | 笔记 | 题目笔记（在解析下方随时写）+ 独立笔记（章节总结）；自动保存，可搜索、可删除 |
+| 背景设置 | 首页底部「背景」：纯白 / 纯黑 / 跟随系统三选一，立即生效并记住；纯黑下状态栏、导航栏与全部页面配色一起变暗 |
 
 ## 导入的 HTML 格式
 
@@ -64,7 +65,8 @@ assets/
     search.js              中文 bigram 分词、倒排索引、排序与高亮
     importer.js            选择文件 → 解析 → 预览 → 入库
     card.js                题目卡渲染与判分（练习 / 详情 / 考试 / 复盘共用）
-    ui.js                  图标、Toast、弹窗、确认框、格式说明
+    ui.js                  图标、Toast、弹窗、确认框、格式说明、背景设置弹窗
+    theme.js               背景主题（纯白 / 纯黑 / 跟随系统）：读写偏好、套用 data-theme、同步原生壳
     views/                 页面：home / banks / bank / detail / search / wrong / notes / practice / exam
 android/                   原生 WebView 壳（Gradle 工程，纯 Java，无第三方依赖除 androidx.webkit）
   app/src/main/java/com/tilian/app/MainActivity.java
@@ -95,6 +97,7 @@ python -m http.server 5173  # 起本地服务，浏览器打开 http://127.0.0.1
 npx playwright install chromium   # 首次跑端到端前安装浏览器
 node tests/e2e.mjs          # 浏览器端到端冒烟测试（导入→搜索→练习→错题→笔记→考试→持久化）
 node tests/e2e-switch.mjs   # 切换题库回归测试（上一个题库的练习没做完时切到另一个题库，不应串成上一题库的题）
+node tests/e2e-theme.mjs    # 背景设置回归测试（纯白 / 纯黑 / 跟随系统、刷新后保持、系统深浅色切换）
 node tests/e2e-merged.mjs   # 用桌面「期末复习题库」真实文件验证：导入 分析化学/有机化学、名词解释练习、无答案题、图片渲染
 node tests/merged-scan.mjs  # 打印五科题库解析统计（解析题数 / 跳过 / 题型分布）
 ```

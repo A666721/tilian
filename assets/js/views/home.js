@@ -1,6 +1,6 @@
 // 首页：数据总览、继续练习、快捷入口、题库列表
 import { state, loadPractice, loadExam, listWrong, clearAllData } from '../store.js';
-import { icon, toast, confirmDialog, openFormatHelp } from '../ui.js';
+import { icon, toast, confirmDialog, openFormatHelp, openThemeDialog } from '../ui.js';
 import { escapeHtml } from '../util.js';
 import { pickHtmlFiles, loadSample } from '../importer.js';
 
@@ -27,7 +27,7 @@ export function mount(el, ctx) {
 
     const continueExam = es
       ? `<div class="continue-card" data-act="go" data-href="#/exam/run">
-          <div class="continue-ic" style="background:#FFF3DE;color:#A9640B">${icon('clock')}</div>
+          <div class="continue-ic warn">${icon('clock')}</div>
           <div class="continue-main">
             <div class="continue-title">继续考试：${escapeHtml(es.title || '模拟考试')}</div>
             <div class="continue-sub">已答 ${Object.keys(es.answers || {}).length} / ${es.queue.length} 题 · 计时仍在进行</div>
@@ -47,7 +47,7 @@ export function mount(el, ctx) {
         </div>`
       : (ps && ps.done
         ? `<div class="continue-card" data-act="go" data-href="#/practice?result=1">
-            <div class="continue-ic" style="background:#E5F4EB;color:#1E8A5B">${icon('check')}</div>
+            <div class="continue-ic ok">${icon('check')}</div>
             <div class="continue-main">
               <div class="continue-title">查看上次练习结果</div>
               <div class="continue-sub">${escapeHtml(practiceSummary(ps))} · 已完成</div>
@@ -110,10 +110,11 @@ export function mount(el, ctx) {
       ${bankCount ? `<div class="section-title">我的题库<a class="link" href="#/banks">全部 ${bankCount} 个 ›</a></div>${bankRows}` : ''}
       <div class="home-foot">
         ${bankCount ? `<button class="btn btn-ghost btn-mini" type="button" data-act="import">${icon('upload')}导入题库</button>` : ''}
+        <button class="btn btn-ghost btn-mini" type="button" data-act="theme">${icon('theme')}背景</button>
         <button class="btn btn-ghost btn-mini" type="button" data-act="help">${icon('info')}格式说明</button>
         ${bankCount || noteCount ? `<button class="btn btn-mini btn-danger" type="button" data-act="clear">${icon('trash')}清空数据</button>` : ''}
       </div>
-      <div class="home-note">数据只保存在这台设备上 · 当前版本 v1.2</div>`;
+      <div class="home-note">数据只保存在这台设备上 · 当前版本 v1.2.2</div>`;
 
     el.querySelectorAll('.quick-item').forEach((btn) => {
       btn.classList.add('quick-item');
@@ -138,6 +139,8 @@ export function mount(el, ctx) {
       loadSample(() => ctx.refresh());
     } else if (act === 'help') {
       openFormatHelp();
+    } else if (act === 'theme') {
+      openThemeDialog();
     } else if (act === 'seq') {
       if (!hasBank) return toast('请先导入题库');
       location.hash = `#/practice?bank=${firstBank.id}&mode=seq`;

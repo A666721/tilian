@@ -1,5 +1,6 @@
 // UI 基础件：图标、Toast、弹窗、确认框、空状态、格式说明
 import { escapeHtml } from './util.js';
+import { THEME_OPTIONS, getThemePref, setThemePref } from './theme.js';
 
 const ICON_PATHS = {
   home: '<path d="M3 10.8 12 3.5l9 7.3"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.8 20v-5.2h4.4V20"/>',
@@ -24,6 +25,10 @@ const ICON_PATHS = {
   book: '<path d="M4.5 5.5c2.5-.8 5-.6 7.5 1 2.5-1.6 5-1.8 7.5-1v13c-2.5-.8-5-.6-7.5 1-2.5-1.6-5-1.8-7.5-1z"/><path d="M12 6.5v13"/>',
   download: '<path d="M12 5v11M7.5 12 12 16.5 16.5 12"/><path d="M5 19.5h14"/>',
   spark: '<path d="M12 3.5 13.8 9l5.7 1.8-5.7 1.8L12 18.5l-1.8-5.9L4.5 10.8 10.2 9 12 3.5Z"/>',
+  device: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.4"/><path d="M11 18.2h2"/>',
+  sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/>',
+  moon: '<path d="M19.5 14.2A8 8 0 0 1 9.8 4.5 8.2 8.2 0 1 0 19.5 14.2Z"/>',
+  theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
 };
 
 export function icon(name, cls = '') {
@@ -167,4 +172,38 @@ export function formatHelpHtml() {
 
 export function openFormatHelp() {
   return openModal({ title: '支持的 HTML 题库格式', body: formatHelpHtml(), sheet: true });
+}
+
+/* ---------------- 背景设置（纯白 / 纯黑 / 跟随系统） ---------------- */
+export function openThemeDialog() {
+  const body = `<div class="theme-grid" role="radiogroup" aria-label="背景设置">
+    ${THEME_OPTIONS.map((o) => `<button class="theme-opt" type="button" role="radio" aria-checked="false" data-theme-choice="${o.value}">
+      ${icon(o.icon)}<span>${escapeHtml(o.label)}</span>
+    </button>`).join('')}
+  </div>
+  <p class="theme-tip muted">纯白：始终纯白背景；纯黑：始终纯黑背景；跟随系统：随系统浅色 / 深色自动切换。</p>`;
+  return openModal({
+    title: '背景设置',
+    body,
+    onMount(el) {
+      const opts = [...el.querySelectorAll('[data-theme-choice]')];
+      const sync = () => {
+        const pref = getThemePref();
+        opts.forEach((b) => {
+          const on = b.dataset.themeChoice === pref;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+      };
+      sync();
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-theme-choice]');
+        if (!b) return;
+        const opt = THEME_OPTIONS.find((o) => o.value === b.dataset.themeChoice);
+        setThemePref(b.dataset.themeChoice);
+        sync();
+        toast(`已切换背景：${opt ? opt.label : ''}`);
+      });
+    },
+  });
 }

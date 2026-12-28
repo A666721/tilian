@@ -2,6 +2,7 @@ package com.tilian.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -9,6 +10,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.webkit.ValueCallback;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -31,6 +33,8 @@ public class MainActivity extends Activity {
 
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
+    private static final String PREFS = "tilian";
+    private static final String KEY_THEME = "theme";
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
@@ -39,18 +43,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        Window window = getWindow();
-        window.setStatusBarColor(Color.parseColor("#F3F5F9"));
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        }
-
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#F3F5F9"));
         FrameLayout root = new FrameLayout(this);
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        // 启动时优先用上次前端同步过来的背景（纯黑 / 纯白）；还没有记录时按系统深浅色。
+        // 页面加载后由前端「背景设置」（纯白 / 纯黑 / 跟随系统）接管。
+        String savedTheme = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_THEME, null);
+        applyShellTheme(savedTheme != null ? "dark".equals(savedTheme) : systemDark());
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -110,7 +111,57 @@ public class MainActivity extends Activity {
             }
         });
 
+        webView.addJavascriptInterface(new ThemeBridge(), "TilianNative");
+
         webView.loadUrl(START_URL);
+    }
+
+    private boolean systemDark() {
+        int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** 状态栏 / 导航栏 / WebView 底色跟着网页背景走：纯黑 or 纯白 */
+    private void applyShellTheme(boolean dark) {
+        int color = dark ? Color.BLACK : Color.WHITE;
+        Window window = getWindow();
+        window.setStatusBarColor(color);
+        window.setNavigationBarColor(color);
+        View decor = window.getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (dark) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            else flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (dark) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            else flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        decor.setSystemUiVisibility(flags);
+        if (webView != null) webView.setBackgroundColor(color);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // 系统深浅色切换后，若网页当前是「跟随系统」就让它重新套一次主题
+        if (webView != null) {
+            webView.evaluateJavascript("window.__tilianSyncSystemTheme && window.__tilianSyncSystemTheme()", null);
+        }
+    }
+
+    /** 前端主题桥：读系统深浅色；把当前生效背景（light / dark）告诉原生壳 */
+    private class ThemeBridge {
+        @JavascriptInterface
+        public boolean isSystemDark() {
+            return systemDark();
+        }
+
+        @JavascriptInterface
+        public void setTheme(final String theme) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_THEME, theme).apply();
+            runOnUiThread(() -> applyShellTheme("dark".equals(theme)));
+        }
     }
 
     @Override

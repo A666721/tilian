@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 系统深色时的启动窗口底色（纯黑），避免启动时闪白 -->
+    <color name="bg">#000000</color>
+</resources>

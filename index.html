@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>题炼 · 离线刷题</title>
 <meta name="description" content="导入 HTML 题库，离线刷题：错题本、笔记、搜索、顺序练习、题型练习、模拟考试">
-<meta name="theme-color" content="#2F4F7F">
+<meta name="theme-color" content="#FFFFFF">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="./assets/icons/icon.svg">
 <link rel="apple-touch-icon" href="./assets/icons/icon.svg">
@@ -14,6 +14,21 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="题炼">
 <link rel="stylesheet" href="./assets/css/app.css">
+<script>
+  // 尽早套用背景设置，避免首屏闪白/闪黑（纯白 / 纯黑 / 跟随系统）
+  (function () {
+    try {
+      var p = localStorage.getItem('tilian-theme') || 'system';
+      var dark;
+      if (p === 'dark') dark = true;
+      else if (p === 'light') dark = false;
+      else if (window.TilianNative && typeof TilianNative.isSystemDark === 'function') dark = !!TilianNative.isSystemDark();
+      else dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      document.documentElement.dataset.themePref = p;
+    } catch (e) {}
+  })();
+</script>
 </head>
 <body>
 <div id="app">

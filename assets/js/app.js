@@ -1,5 +1,6 @@
 // 应用入口：初始化数据、路由、底部导航、Service Worker
 import { initStore, state } from './store.js';
+import { initTheme } from './theme.js';
 import { icon, toast } from './ui.js';
 import { escapeHtml } from './util.js';
 import * as home from './views/home.js';
@@ -147,6 +148,7 @@ function registerServiceWorker() {
 }
 
 async function boot() {
+  initTheme();
   try {
     await initStore();
   } catch (err) {

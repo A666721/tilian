@@ -62,7 +62,7 @@ export function mountSetup(el, ctx) {
     el.innerHTML = `
       ${pageHeader({ title: '模拟考试', back: `#/bank/${form.bankId}`, subtitle: '随机组卷 · 计时 · 交卷自动判分' })}
       ${active ? `<div class="continue-card" data-act="resume">
-        <div class="continue-ic" style="background:#FFF3DE;color:#A9640B">${icon('clock')}</div>
+        <div class="continue-ic warn">${icon('clock')}</div>
         <div class="continue-main">
           <div class="continue-title">进行中的考试：${escapeHtml(active.title || '模拟考试')}</div>
           <div class="continue-sub">已答 ${Object.values(active.answers || {}).filter((a) => (a.selected || []).some((x) => String(x || '').trim())).length} / ${active.queue.length} 题 · 剩余 ${remainingText(active)}</div>
