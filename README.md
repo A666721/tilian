@@ -94,6 +94,7 @@ npm test                    # 解析器（含五科期末题库样本）与搜�
 python -m http.server 5173  # 起本地服务，浏览器打开 http://127.0.0.1:5173/
 npx playwright install chromium   # 首次跑端到端前安装浏览器
 node tests/e2e.mjs          # 浏览器端到端冒烟测试（导入→搜索→练习→错题→笔记→考试→持久化）
+node tests/e2e-switch.mjs   # 切换题库回归测试（上一个题库的练习没做完时切到另一个题库，不应串成上一题库的题）
 node tests/e2e-merged.mjs   # 用桌面「期末复习题库」真实文件验证：导入 分析化学/有机化学、名词解释练习、无答案题、图片渲染
 node tests/merged-scan.mjs  # 打印五科题库解析统计（解析题数 / 跳过 / 题型分布）
 ```

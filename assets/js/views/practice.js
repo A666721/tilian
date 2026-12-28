@@ -48,12 +48,20 @@ export function mount(el, ctx) {
   }
   const wantResume = q.resume === '1' || q.result === '1';
 
-  if (saved && (wantResume || !saved.done)) {
+  const mode = ['seq', 'type', 'wrong'].includes(q.mode) ? q.mode : 'seq';
+  const bankId = q.bank || '';
+  const types = q.types ? q.types.split(',').filter(Boolean) : [];
+  // 只有「继续上次」或链接参数与已存会话一致时才断点续答；
+  // 从题库详情等带了新 bank / mode 参数进来的，按新参数重新开局，避免串成上一个题库的题
+  const requested = signature({ bankId: mode === 'wrong' ? '' : bankId, mode, types, chapter: q.chapter || '' });
+  const explicit = !!(q.bank || q.mode);
+  const sameSession = !!saved && !saved.done
+    && signature(saved) === requested
+    && String(saved.count || '') === String(q.count || '');
+
+  if (saved && (wantResume || sameSession || (!explicit && !saved.done))) {
     session = saved;
   } else {
-    const mode = ['seq', 'type', 'wrong'].includes(q.mode) ? q.mode : 'seq';
-    const bankId = q.bank || '';
-    const types = q.types ? q.types.split(',').filter(Boolean) : [];
     const built = buildQueue({ mode, bankId, types, chapter: q.chapter || '', count: q.count || '' });
     if (built.error) {
       el.innerHTML = `<div class="focus-head"><div class="focus-row"><button class="icon-btn" data-back="#/banks">${icon('back')}</button><div class="focus-title">练习</div></div></div>

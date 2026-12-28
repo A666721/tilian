@@ -10,8 +10,8 @@ android {
         applicationId = "com.tilian.app"
         minSdk = 26          // Android 8.0 及以上
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
     }
 
     // 固定自用签名（android/tilian.keystore 随仓库提交）：本机与 GitHub Actions 打出的包签名一致，
