@@ -4,8 +4,8 @@ import {
   saveExam, getExam, listExams, recordAttempt, markWrong,
 } from '../store.js';
 import { icon, pageHeader, emptyState, toast, confirmDialog, openModal } from '../ui.js';
-import { renderCard, judgeAnswer, optionsOf } from '../card.js';
-import { escapeHtml, typeLabel, TYPE_ORDER, fmtDuration, fmtMs, shuffle, truncate, uid, fmtDateTime, answerText } from '../util.js';
+import { renderCard, judgeAnswer, optionsOf, hasAnswer } from '../card.js';
+import { escapeHtml, typeLabel, TYPE_ORDER, fmtDuration, fmtMs, shuffle, truncate, uid, fmtDateTime, answerText, isSubjective } from '../util.js';
 
 function userAnswerText(q, selected) {
   const sel = (selected || []).filter((s) => String(s || '').trim());
@@ -93,7 +93,7 @@ export function mountSetup(el, ctx) {
           <div class="chip-row">${durationChips}</div>
         </div>
       </div>
-      <div class="q-tip" style="margin:0 4px 12px">将从符合条件的 ${pool.length} 题中随机抽取 ${form.count} 题；考试中选项选中即记录，不显示对错；交卷后客观题自动判分，答错的题自动进入错题本，简答题对照参考答案自评。</div>
+      <div class="q-tip" style="margin:0 4px 12px">将从符合条件的 ${pool.length} 题中随机抽取 ${form.count} 题；考试中选项选中即记录，不显示对错；交卷后客观题自动判分，答错的题自动进入错题本；简答 / 名词解释以及原卷未提供标准答案的题不参与自动判分，交卷后对照参考答案自评。</div>
       <button class="btn btn-primary btn-lg btn-block" type="button" data-act="start" ${pool.length ? '' : 'disabled'}>${icon('play')}开始考试</button>
       ${active ? `<div class="home-foot"><button class="btn btn-mini btn-danger" type="button" data-act="discard">放弃进行中的考试</button></div>` : ''}`;
   }
@@ -372,7 +372,7 @@ export function mountRun(el, ctx) {
         const selected = (es.answers[qid] && es.answers[qid].selected) || [];
         const hasAns = selected.some((x) => String(x || '').trim());
         if (hasAns) answered++;
-        if (q.type === 'short') {
+        if (isSubjective(q.type) || !hasAnswer(q)) {
           selfCount++;
           items.push({ qid, selected, correct: null, self: true });
           continue;
@@ -497,7 +497,7 @@ export async function mountResult(el, ctx) {
     const cls = it.correct === true ? 'ok' : (it.correct === null ? 'self' : '');
     const mark = it.correct === true ? '✓' : (it.correct === null ? '自' : '✕');
     const meta = it.correct === null
-      ? '自评题 · 点开对照参考答案'
+      ? (isSubjective(q.type) ? '自评题 · 点开对照参考答案' : '原卷未提供标准答案 · 点开看解析')
       : `你的答案：${escapeHtml(userAnswerText(q, it.selected))} · 正确答案：${escapeHtml(truncate(answerText(q), 26))}`;
     return `<div class="res-item" data-qid="${escapeHtml(q.id)}">
       <div class="res-idx ${cls}">${mark}</div>
@@ -518,7 +518,7 @@ export async function mountResult(el, ctx) {
         <div class="finish-stat"><b>${escapeHtml(fmtMs(record.durationMs))}</b><span>用时</span></div>
         <div class="finish-stat"><b>${record.answered}/${record.total}</b><span>已作答</span></div>
       </div>
-      ${record.selfCount ? `<div class="q-tip" style="margin-top:10px">含 ${record.selfCount} 道简答题，不参与自动判分，请点开对照参考答案自评。</div>` : ''}
+      ${record.selfCount ? `<div class="q-tip" style="margin-top:10px">含 ${record.selfCount} 道不参与自动判分的题（简答 / 名词解释 / 原卷无标准答案），请点开对照参考答案自评。</div>` : ''}
       <div class="finish-btns" style="margin-top:16px">
         ${wrongItems.length ? `<a class="btn btn-primary btn-lg btn-block" href="#/practice?mode=wrong&fresh=1">${icon('wrong')}重做错题（错题本未掌握）</a>` : ''}
         <a class="btn btn-outline btn-lg btn-block" href="#/exam/setup?bank=${encodeURIComponent(record.bankId || '')}">${icon('exam')}再考一次</a>

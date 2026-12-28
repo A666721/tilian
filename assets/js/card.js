@@ -1,9 +1,14 @@
 // 题目卡：渲染 + 判分（练习、详情、考试、考试复盘四处共用）
-import { escapeHtml, normalizeFill, typeLabel, answerText } from './util.js';
+import { escapeHtml, normalizeFill, typeLabel, answerText, isSubjective } from './util.js';
 import { icon } from './ui.js';
 
 export function isChoice(type) {
   return type === 'single' || type === 'multiple' || type === 'judge';
+}
+
+/** 题目是否有标准答案（原卷缺答案的题 answer 为空数组） */
+export function hasAnswer(q) {
+  return !!(q && Array.isArray(q.answer) && q.answer.length > 0);
 }
 
 /** 选项列表：判断题返回 对 / 错 两项 */
@@ -19,6 +24,7 @@ export function optionsOf(q) {
 
 /** 判分：short 返回 null（需自评） */
 export function judgeAnswer(q, selected) {
+  if (!hasAnswer(q)) return null; // 原卷未提供标准答案：只展示解析，不判对错
   const sel = selected || [];
   if (q.type === 'single' || q.type === 'judge') {
     return sel.length === 1 && sel[0] === q.answer[0];
@@ -43,6 +49,12 @@ function optionClass(q, s, label, ctx) {
   const isAns = (q.answer || []).includes(label);
   const mode = ctx.mode || 'practice';
 
+  if (!hasAnswer(q)) {
+    // 原卷未提供标准答案：不做对错着色（查看态仍高亮正确项无从谈起）
+    if (isSel) cls.push('selected');
+    return cls.join(' ');
+  }
+
   if (mode === 'review') {
     if (isAns) cls.push('correct');
     if (isSel && !isAns) cls.push('wrong');
@@ -66,6 +78,9 @@ function optionClass(q, s, label, ctx) {
 
 function answerBlockHtml(q) {
   const parts = [];
+  if (!hasAnswer(q)) {
+    return `<div class="ans-line ans-text muted">${escapeHtml(q.answerNote || '原卷未提供标准答案，请参考解析')}</div>`;
+  }
   if (isChoice(q.type)) {
     for (const letter of q.answer || []) {
       const opt = optionsOf(q).find((o) => o.label === letter);
@@ -108,7 +123,7 @@ export function renderCard(q, s, ctx = {}) {
       const isAns = (q.answer || []).includes(o.label);
       let cls = optionClass(q, state, o.label, ctx);
       if (ctx.hitLabels && ctx.hitLabels.includes(o.label)) cls += ' search-hit';
-      const mark = (mode !== 'exam' && (state.submitted || state.revealed || mode === 'review'))
+      const mark = (mode !== 'exam' && hasAnswer(q) && (state.submitted || state.revealed || mode === 'review'))
         ? (isAns ? `<span class="opt-mark ok">${icon('check')}</span>` : (isSel ? `<span class="opt-mark bad">${icon('x')}</span>` : ''))
         : '';
       const key = q.type === 'judge' ? (o.label === '对' ? icon('check') : icon('x')) : escapeHtml(o.label);
@@ -124,7 +139,7 @@ export function renderCard(q, s, ctx = {}) {
   }
 
   let selfAssess = '';
-  if (q.type === 'short' && state.submitted && !state.selfAssess && mode === 'practice') {
+  if (isSubjective(q.type) && state.submitted && !state.selfAssess && mode === 'practice') {
     selfAssess = `<div class="self-assess">
       <span>对照参考答案自评：</span>
       <button type="button" class="btn btn-mini btn-ok" data-self="yes">我答对了</button>
@@ -136,14 +151,18 @@ export function renderCard(q, s, ctx = {}) {
   if (showAns) {
     const peekNote = (mode === 'practice' && state.revealed && !state.submitted)
       ? `<div class="peek-note">仅查看答案：不计入作答，也不会进入错题本</div>` : '';
-    const resBanner = (mode === 'practice' || mode === 'review') && state.submitted && state.correct !== null && state.correct !== undefined
-      ? `<div class="res-banner ${state.correct ? 'res-ok' : 'res-bad'}">${state.correct ? icon('check') + ' 回答正确' : icon('x') + ' 回答错误'}</div>` : '';
+    const graded = state.correct !== null && state.correct !== undefined;
+    const resBanner = (mode === 'practice' || mode === 'review') && state.submitted
+      ? (graded
+        ? `<div class="res-banner ${state.correct ? 'res-ok' : 'res-bad'}">${state.correct ? icon('check') + ' 回答正确' : icon('x') + ' 回答错误'}</div>`
+        : (!hasAnswer(q) && !isSubjective(q.type) ? `<div class="res-banner res-neutral">${icon('info')} 原卷未提供标准答案，已展示解析</div>` : ''))
+      : '';
     const analysis = q.analysisHtml && q.analysisHtml.trim()
       ? q.analysisHtml
       : '<span class="muted">本题未提供解析</span>';
     ansBlock = `<div class="ans-block">
       ${resBanner}
-      <div class="ans-row"><div class="ans-label">正确答案</div><div class="ans-value">${answerBlockHtml(q)}</div></div>
+      <div class="ans-row"><div class="ans-label">${hasAnswer(q) && !isSubjective(q.type) ? '正确答案' : '参考答案'}</div><div class="ans-value">${answerBlockHtml(q)}</div></div>
       <div class="ans-row"><div class="ans-label">解析</div><div class="ans-analysis">${analysis}</div></div>
       ${peekNote}
     </div>`;

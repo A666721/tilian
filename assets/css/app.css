@@ -119,6 +119,7 @@ body.has-bottombar #view { padding-bottom: calc(76px + var(--safe-bottom)); }
 .badge-judge { background: var(--accent-soft); color: var(--accent); }
 .badge-fill { background: var(--warn-soft); color: var(--warn); }
 .badge-short { background: #EEF1F5; color: var(--ink-2); }
+.badge-term { background: #E7F0E4; color: #3D6B35; }
 .badge-ok { background: var(--ok-soft); color: var(--ok); }
 .badge-bad { background: var(--bad-soft); color: var(--bad); }
 .badge-plain { background: var(--line-soft); color: var(--ink-2); font-weight: 600; }
@@ -281,6 +282,7 @@ body.has-bottombar #view { padding-bottom: calc(76px + var(--safe-bottom)); }
 .res-banner .ic { width: 19px; height: 19px; }
 .res-ok { color: var(--ok); }
 .res-bad { color: var(--bad); }
+.res-neutral { color: var(--warn); font-weight: 700; }
 
 .ans-block { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 13px; }
 .ans-row { margin-bottom: 10px; }

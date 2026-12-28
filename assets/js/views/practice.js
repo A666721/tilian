@@ -4,8 +4,8 @@ import {
   recordAttempt, noteForQuestion, saveQuestionNote, loadPractice, savePractice, clearPractice,
 } from '../store.js';
 import { icon, toast, emptyState } from '../ui.js';
-import { renderCard, judgeAnswer } from '../card.js';
-import { escapeHtml, typeLabel, TYPE_ORDER, fmtMs, shuffle, debounce, truncate } from '../util.js';
+import { renderCard, judgeAnswer, hasAnswer } from '../card.js';
+import { escapeHtml, typeLabel, TYPE_ORDER, fmtMs, shuffle, debounce, truncate, isSubjective } from '../util.js';
 
 function signature(s) {
   return [s.bankId || '', s.mode, (s.types || []).join(','), s.chapter || ''].join('|');
@@ -142,7 +142,7 @@ export function mount(el, ctx) {
     const note = noteForQuestion(qid);
     const selected = ans.selected || [];
     const canSubmit = q =>
-      q.type === 'fill' || q.type === 'short' ? !!((ans.selected || [])[0] || '').trim() : selected.length > 0;
+      q.type === 'fill' || isSubjective(q.type) ? !!((ans.selected || [])[0] || '').trim() : selected.length > 0;
 
     const bottom = ans.submitted
       ? `<button class="btn btn-ghost" type="button" data-act="prev" ${session.idx === 0 ? 'disabled' : ''}>${icon('back')}上一题</button>
@@ -210,7 +210,7 @@ export function mount(el, ctx) {
       }
       // 自评（简答题）
       const selfBtn = e.target.closest('[data-self]');
-      if (selfBtn && question.type === 'short' && ans.submitted) {
+      if (selfBtn && isSubjective(question.type) && ans.submitted) {
         ans.selfAssess = selfBtn.getAttribute('data-self');
         ans.correct = ans.selfAssess === 'yes';
         persist();
@@ -277,7 +277,7 @@ export function mount(el, ctx) {
     const ans = getAns(session, question.id);
     if (ans.submitted) return;
 
-    if (question.type === 'short') {
+    if (isSubjective(question.type)) {
       if (!((ans.selected || [])[0] || '').trim()) {
         toast('先写下你的答案要点');
         return;
@@ -296,6 +296,19 @@ export function mount(el, ctx) {
       toast('请先作答');
       return;
     }
+
+    // 原卷未提供标准答案（期末题库里个别题）：只展示解析，不判对错、不进错题本、不计入统计
+    if (!hasAnswer(question)) {
+      ans.submitted = true;
+      ans.revealed = true;
+      ans.correct = null;
+      ans.skipped = false;
+      persist();
+      renderRunner();
+      toast('原卷未提供标准答案，已展示解析', 'info', 1800);
+      return;
+    }
+
     const correct = judgeAnswer(question, ans.selected);
     ans.submitted = true;
     ans.revealed = true;
@@ -318,7 +331,7 @@ export function mount(el, ctx) {
     const question = currentQ();
     if (question) {
       const ans = getAns(session, question.id);
-      if (!ans.submitted && question.type === 'short' && ans.selfAssess == null && ans.revealed) {
+      if (!ans.submitted && isSubjective(question.type) && ans.selfAssess == null && ans.revealed) {
         // 简答已提交但未自评：允许跳过
       }
     }

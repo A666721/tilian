@@ -1,5 +1,5 @@
 // 应用入口：初始化数据、路由、底部导航、Service Worker
-import { initStore } from './store.js';
+import { initStore, state } from './store.js';
 import { icon, toast } from './ui.js';
 import { escapeHtml } from './util.js';
 import * as home from './views/home.js';
@@ -164,6 +164,7 @@ async function boot() {
   } else {
     await route();
   }
+  window.__tilian = { state }; // 调试 / 自动化测试可用：只读查看当前数据
   window.__tilianReady = true;
 }
 

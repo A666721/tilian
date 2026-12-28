@@ -126,9 +126,15 @@ export const TYPE_LABEL = {
   judge: '判断',
   fill: '填空',
   short: '简答',
+  term: '名词解释',
 };
 
-export const TYPE_ORDER = ['single', 'multiple', 'judge', 'fill', 'short'];
+export const TYPE_ORDER = ['single', 'multiple', 'judge', 'fill', 'short', 'term'];
+
+/** 主观题（自评）：简答、名词解释 */
+export function isSubjective(type) {
+  return type === 'short' || type === 'term';
+}
 
 export function typeLabel(type) {
   return TYPE_LABEL[type] || '题目';

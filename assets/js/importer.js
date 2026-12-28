@@ -78,9 +78,12 @@ function rowHtml(r) {
     </div>`;
   }
   const bank = r.payload.bank;
-  const adapter = r.parsed.adapter === 'native-v1'
-    ? '<span class="badge badge-ok">规范 v1</span>'
-    : '<span class="badge badge-fill">通用识别</span>';
+  const ADAPTER_BADGE = {
+    'native-v1': '<span class="badge badge-ok">规范 v1</span>',
+    'merged-v1': '<span class="badge badge-ok">期末题库格式</span>',
+    heuristic: '<span class="badge badge-fill">通用识别</span>',
+  };
+  const adapter = ADAPTER_BADGE[r.parsed.adapter] || '<span class="badge badge-fill">通用识别</span>';
   const warns = (r.warnings || []).map((w) => `<div class="preview-warn">· ${escapeHtml(w)}</div>`).join('');
   return `<div class="preview-row">
     <div class="preview-name">${escapeHtml(bank.name)} ${adapter}<span class="badge badge-plain">${bank.count} 题</span></div>

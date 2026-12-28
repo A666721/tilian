@@ -20,12 +20,15 @@ export function mount(el, ctx) {
   const fromSearch = ctx.query.from === 'search';
   const searchPhrases = fromSearch && ctx.query.q ? String(ctx.query.q).trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
 
-  // 从搜索进入时：自动展开答案，并高亮命中的选项
+  // 从搜索进入时：自动展开答案；只有题干没命中、靠选项命中时才高亮选项（避免整题全黄）
   let matchedLabels = [];
   if (fromSearch && searchPhrases.length) {
-    for (const o of (q.options || [])) {
-      const t = (o.text || '').toLowerCase();
-      if (searchPhrases.some((p) => t.includes(p))) matchedLabels.push(o.label);
+    const stemHasHit = searchPhrases.some((p) => q.stemText.toLowerCase().includes(p));
+    if (!stemHasHit) {
+      for (const o of (q.options || [])) {
+        const t = (o.text || '').toLowerCase();
+        if (searchPhrases.some((p) => t.includes(p))) matchedLabels.push(o.label);
+      }
     }
   }
 
