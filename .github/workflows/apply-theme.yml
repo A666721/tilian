@@ -1,0 +1,32 @@
+name: Apply theme patch (temporary)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-theme.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract theme files and commit
+        run: |
+          curl -fsSL -o /tmp/theme.zip https://aka.doubaocdn.com/s/zRgdO8w0lJ
+          unzip -o /tmp/theme.zip -d .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo "no changes" || git commit -m "feat: 背景设置（纯白 / 纯黑 / 跟随系统），版本 1.2.2"
+          git push origin HEAD:main
+
+      - name: Dispatch APK build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run android.yml --repo "${{ github.repository }}" --ref main
