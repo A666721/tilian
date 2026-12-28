@@ -39,13 +39,13 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Build debug APK
-        run: gradle -p android assembleDebug --no-daemon --stacktrace
+      - name: Build release APK
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
 
       - name: Collect APK
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist/tilian.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist/tilian.apk
           ls -lh dist/tilian.apk
 
       - name: Upload artifact
@@ -60,7 +60,7 @@ jobs:
           tag_name: apk-latest
           name: 题炼 APK（自动构建最新版）
           body: |
-            自动构建的 Android 安装包（debug 签名，自用学习）。
+            自动构建的 Android 安装包（固定自用签名，可直接覆盖安装旧版本）。
 
             下载 `tilian.apk` 到手机，点击安装（首次需允许“安装未知来源应用”）。
             应用完全离线，不需要任何权限；题库通过「题库 → 上传 HTML」导入。

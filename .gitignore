@@ -11,4 +11,5 @@ android/.idea/
 android/app/src/main/assets/www/
 *.keystore
 *.jks
+!android/tilian.keystore
 dist/

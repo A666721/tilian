@@ -14,9 +14,24 @@ android {
         versionName = "1.2.0"
     }
 
+    // 固定自用签名（android/tilian.keystore 随仓库提交）：本机与 GitHub Actions 打出的包签名一致，
+    // 以后任何新版本都能直接覆盖安装。仅供自用学习，不要用这套签名上架应用商店。
+    signingConfigs {
+        create("tilian") {
+            storeFile = rootProject.file("tilian.keystore")
+            storePassword = "REMOVED"
+            keyAlias = "tilian"
+            keyPassword = "REMOVED"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("tilian")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("tilian")
         }
     }
 
