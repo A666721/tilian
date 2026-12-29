@@ -115,7 +115,7 @@ export function mount(el, ctx) {
         <button class="btn btn-ghost btn-mini" type="button" data-act="help">${icon('info')}格式说明</button>
         ${bankCount || noteCount ? `<button class="btn btn-mini btn-danger" type="button" data-act="clear">${icon('trash')}清空数据</button>` : ''}
       </div>
-      <div class="home-note">数据只保存在这台设备上 · 局域网可互传进度 · 当前版本 v1.2.4</div>`;
+      <div class="home-note">数据只保存在这台设备上 · 局域网可互传进度 · 当前版本 v1.2.5</div>`;
 
     el.querySelectorAll('.quick-item').forEach((btn) => {
       btn.classList.add('quick-item');
@@ -144,7 +144,10 @@ export function mount(el, ctx) {
       openThemeDialog();
     } else if (act === 'seq') {
       if (!hasBank) return toast('请先导入题库');
-      location.hash = `#/practice?bank=${firstBank.id}&mode=seq`;
+      // 有进行中的顺序练习（含同步过来的）时优先继续，避免点「顺序练习」又从第 1 题开始；
+      // 错题重做 / 题型练习的会话不在这里恢复（它们走首页「继续」卡片或各自入口）
+      const ps = loadPractice();
+      location.hash = (ps && !ps.done && ps.mode === 'seq') ? '#/practice?resume=1' : `#/practice?bank=${firstBank.id}&mode=seq`;
     } else if (act === 'type') {
       if (!hasBank) return toast('请先导入题库');
       location.hash = `#/bank/${firstBank.id}?focus=type`;

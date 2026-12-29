@@ -36,6 +36,7 @@ export function buildIndex(docs) {
   const byId = new Map();
   for (const d of docs) {
     const stemLower = String(d.stemText || '').toLowerCase();
+    const knowledgeLower = String(d.knowledge || '').toLowerCase();
     const opts = (d.options || []).map((o) => ({
       label: o.label,
       text: o.text,
@@ -45,6 +46,8 @@ export function buildIndex(docs) {
       id: d.id,
       stemText: d.stemText || '',
       stemLower,
+      knowledge: d.knowledge || '',
+      knowledgeLower,
       options: opts,
       bankId: d.bankId,
       type: d.type,
@@ -64,6 +67,7 @@ export function buildIndex(docs) {
       }
     };
     addField(stemLower);
+    addField(knowledgeLower);
     for (const o of opts) addField(o.lower);
   }
   return { postings, byId, size: byId.size };
@@ -104,20 +108,23 @@ export function search(index, raw, options = {}) {
     if (!doc) continue;
     if (filter && !filter(doc)) continue;
     let stemHits = 0;
+    let kpHits = 0;
     const optLabels = new Set();
     for (const p of phrases) {
       if (doc.stemLower.includes(p)) stemHits++;
+      if (doc.knowledgeLower && doc.knowledgeLower.includes(p)) kpHits++;
       for (const o of doc.options) {
         if (o.lower.includes(p)) optLabels.add(o.label);
       }
     }
-    if (stemHits === 0 && optLabels.size === 0) continue;
+    if (stemHits === 0 && kpHits === 0 && optLabels.size === 0) continue;
     hits.push({
       id,
       inStem: stemHits > 0,
+      inKnowledge: kpHits > 0,
       stemHits,
       options: Array.from(optLabels),
-      score: stemHits * 3 + Math.min(optLabels.size, 3),
+      score: stemHits * 3 + (kpHits ? 2 : 0) + Math.min(optLabels.size, 3),
     });
   }
   hits.sort((a, b) => b.score - a.score);

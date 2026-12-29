@@ -5,7 +5,7 @@ import {
   SNAPSHOT_VERSION, parseSnapshot, mergeData, summarize, registerSyncTransport, getSyncTransport,
   listSyncTransports,
 } from '../assets/js/sync.js';
-import '../assets/js/sync-lan.js';
+import { lanTransport } from '../assets/js/sync-lan.js';
 
 const q = (bankId, seq, stemText, type = 'single') => ({
   id: `${bankId}-${seq}`,
@@ -205,6 +205,127 @@ test('进行中的练习会话：无则采用、本机结束则采用、对端�
   });
   r = mergeData(local, broken);
   assert.equal(r.summary.sessionPractice, false);
+});
+
+test('新设备本机已有别的题库的练习会话时：对端答得更多就采用对端，对端已结束不覆盖本机进行中', () => {
+  const local = baseLocal();
+  const bankB = { id: 'bankB', name: '另一题库', sourceFile: 'b.html', createdAt: 2, count: 2, typeCounts: { single: 2 }, chapters: [], adapter: 'generic' };
+  const sess = (bankId, idx, submitted, done = false) => ({
+    mode: 'order', bankId, types: [], chapter: '', count: '', title: '练习',
+    queue: [`${bankId}-1`, `${bankId}-2`], idx,
+    answers: Object.fromEntries(Array.from({ length: submitted }, (_, i) => [`${bankId}-${i + 1}`, { selected: 'A', submitted: true, correct: true }])),
+    done, startedAt: 1,
+  });
+  const incoming = (practice) => ({
+    banks: [bankB],
+    questions: [q('bankB', 1, '丙题'), q('bankB', 2, '丁题')],
+    wrong: [], notes: [], attempts: [], exams: [], meta: [],
+    sessions: { practice },
+  });
+
+  // 本机在 bankA 的练习刚开始（0 题作答），对端在另一题库 bankB 答了 2 题 → 采用对端（bankB 作为新题库并入）
+  let r = mergeData({ ...local, sessions: { practice: sess('bankA', 0, 0) } }, incoming(sess('bankB', 1, 2)));
+  assert.equal(r.summary.sessionPractice, true);
+  assert.equal(r.data.sessions.practice.bankId, 'bankB');
+  assert.equal(r.data.sessions.practice.idx, 1);
+  assert.deepEqual(r.data.sessions.practice.queue, ['bankB-1', 'bankB-2']);
+
+  // 本机已答 2 题，对端只答 1 题 → 保留本机
+  r = mergeData({ ...local, sessions: { practice: sess('bankA', 1, 2) } }, incoming(sess('bankB', 0, 1)));
+  assert.equal(r.summary.sessionPractice, false);
+  assert.equal(r.data.sessions.practice.bankId, 'bankA');
+  assert.equal(r.data.sessions.practice.idx, 1);
+
+  // 对端已结束、本机还在进行 → 不覆盖
+  r = mergeData({ ...local, sessions: { practice: sess('bankA', 1, 2) } }, incoming(sess('bankB', 1, 2, true)));
+  assert.equal(r.summary.sessionPractice, false);
+
+  // 本机无会话、对端已结束 → 仍采用（显示上次练习结果）
+  r = mergeData(local, incoming(sess('bankB', 1, 2, true)));
+  assert.equal(r.summary.sessionPractice, true);
+  assert.equal(r.data.sessions.practice.done, true);
+});
+
+test('错题掌握状态按最新事件合并：标记掌握后对方又答错则取消掌握，重复合并无写入', () => {
+  const local = baseLocal();
+  // 本机 300ms 前标记掌握（masteredAt=300），对端在 400ms 时又答错
+  local.wrong[0] = { ...local.wrong[0], mastered: true, masteredAt: 300, rightStreak: 2, lastRightAt: 300 };
+  const incomingNewWrong = incomingSameBank();
+  incomingNewWrong.wrong[0] = {
+    questionId: 'bankB-2', bankId: 'bankB', wrongCnt: 5, rightStreak: 0, mastered: false,
+    firstWrongAt: 50, lastWrongAt: 400, lastRightAt: 300,
+  };
+  let r = mergeData(local, incomingNewWrong);
+  assert.equal(r.data.wrong[0].mastered, false, '更晚的答错应取消已掌握');
+  assert.equal(r.data.wrong[0].masteredAt, undefined);
+  assert.equal(r.summary.wrongUpdated, 1);
+
+  // 对端在本地答错之后标记掌握（masteredAt=500）→ 已掌握
+  const localWrongLater = baseLocal();
+  localWrongLater.wrong[0] = { ...localWrongLater.wrong[0], mastered: false, lastWrongAt: 400, lastRightAt: 250 };
+  const incomingMastered = incomingSameBank();
+  incomingMastered.wrong[0] = {
+    questionId: 'bankB-2', bankId: 'bankB', wrongCnt: 5, rightStreak: 2, mastered: true, masteredAt: 500,
+    firstWrongAt: 50, lastWrongAt: 300, lastRightAt: 500,
+  };
+  r = mergeData(localWrongLater, incomingMastered);
+  assert.equal(r.data.wrong[0].mastered, true);
+  assert.equal(r.data.wrong[0].masteredAt, 500);
+
+  // 老数据没有 masteredAt：本机先标记掌握，对端之后又有新答错（时间更晚）→ 未掌握
+  const legacyLocal = baseLocal();
+  legacyLocal.wrong[0] = { ...legacyLocal.wrong[0], mastered: true, lastWrongAt: 200, lastRightAt: 200 };
+  const incomingNewWrong2 = incomingSameBank();
+  incomingNewWrong2.wrong[0] = {
+    questionId: 'bankB-2', bankId: 'bankB', wrongCnt: 4, rightStreak: 0, mastered: false,
+    firstWrongAt: 50, lastWrongAt: 300, lastRightAt: 0,
+  };
+  r = mergeData(legacyLocal, incomingNewWrong2);
+  assert.equal(r.data.wrong[0].mastered, false);
+
+  // 同一份快照重复合并：结果和写入数不变（不再虚报「合并错题 1 条」）
+  const first = mergeData(baseLocal(), incomingSameBank());
+  const second = mergeData(first.data, incomingSameBank());
+  assert.equal(second.summary.wrongUpdated, 0);
+  assert.equal(second.writes.wrong.length, 0);
+  assert.equal(second.data.wrong[0].wrongCnt, 5);
+});
+
+test('局域网通道：发现结果带配对码，拉取时把 token 传给原生并清理接收文件', async () => {
+  const calls = [];
+  const origWindow = globalThis.window;
+  const origFetch = globalThis.fetch;
+  globalThis.window = {
+    TilianNative: {
+      syncBeginShare: () => true,
+      syncStartServer: () => '{"ok":true}',
+      syncDiscover: () => JSON.stringify([
+        { ip: '192.168.1.5', port: 8790, name: '旧平板', token: 'A1B2C3D4' },
+        { ip: '192.168.1.6', port: 8791, name: '旧版没有配对码' },
+      ]),
+      syncPull: (ip, port, token) => {
+        calls.push({ ip, port, token });
+        return JSON.stringify({ ok: true, bytes: 1 });
+      },
+      syncClearIncoming: () => calls.push({ clear: true }),
+    },
+  };
+  globalThis.fetch = async () => ({ ok: true, text: async () => '{"app":"tilian"}' });
+  try {
+    assert.equal(lanTransport.isAvailable(), true);
+    const peers = await lanTransport.discover();
+    assert.equal(peers.length, 1);
+    assert.equal(peers[0].token, 'A1B2C3D4');
+    const text = await lanTransport.pull(peers[0]);
+    assert.equal(text, '{"app":"tilian"}');
+    assert.deepEqual(calls, [
+      { ip: '192.168.1.5', port: 8790, token: 'A1B2C3D4' },
+      { clear: true },
+    ]);
+  } finally {
+    globalThis.window = origWindow;
+    globalThis.fetch = origFetch;
+  }
 });
 
 test('SyncTransport 注册表：局域网通道已注册，云同步可按同一接口接入', () => {

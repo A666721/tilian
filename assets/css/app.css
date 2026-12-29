@@ -302,6 +302,7 @@ body.has-bottombar #view { padding-bottom: calc(76px + var(--safe-bottom)); }
 .q-head-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .q-head-right { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .q-chapter { font-size: 12px; color: var(--muted); }
+.q-kp { font-size: 12px; line-height: 1.45; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; }
 .q-stem { font-size: 16.5px; line-height: 1.65; font-weight: 600; color: var(--ink); border-radius: 12px; padding: 2px 0; }
 .q-stem.revealable { cursor: pointer; }
 .q-stem p { margin: 0 0 6px; }
@@ -372,6 +373,29 @@ body.has-bottombar #view { padding-bottom: calc(76px + var(--safe-bottom)); }
 .ans-analysis p { margin: 0 0 6px; }
 .ans-analysis p:last-child { margin-bottom: 0; }
 .ans-analysis img { max-width: 100%; border-radius: 8px; }
+
+/* 数学记号排版（e^{-y/2}、f_Y(y)、1/2、√、积分、分段函数等） */
+.qcard sup, .qcard sub { font-size: .72em; line-height: 0; }
+.qcard sup { vertical-align: super; margin-left: .03em; }
+.qcard sub { vertical-align: sub; margin-left: .03em; }
+.math-frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 .14em; font-size: .82em; line-height: 1.08; white-space: nowrap; }
+.math-frac > .math-num { display: block; padding: 0 .18em .04em; border-bottom: 1.2px solid currentColor; }
+.math-frac > .math-den { display: block; padding: .04em .18em 0; }
+.math-sqrt { display: inline-flex; align-items: stretch; vertical-align: middle; white-space: nowrap; }
+.math-sqrt .math-radical { display: inline-flex; align-items: center; font-size: 1.08em; line-height: 1; margin-right: -.02em; }
+.math-sqrt .math-radicand { display: inline-block; border-top: 1.2px solid currentColor; padding: .02em .18em 0 .1em; line-height: 1.25; }
+.math-int-limits { display: inline-flex; align-items: center; vertical-align: middle; margin: 0 .08em; white-space: nowrap; }
+.math-int { font-family: "Cambria Math", "Times New Roman", serif; font-size: 1.16em; line-height: 1; }
+.math-int-bounds { display: inline-flex; flex-direction: column; justify-content: center; font-size: .68em; line-height: 1.08; margin-left: 1px; }
+.math-int-bounds sup, .math-int-bounds sub { position: static; font-size: 1em; line-height: 1.08; vertical-align: baseline; margin: 0; }
+.math-cases { display: inline-grid; grid-template-columns: auto auto; align-items: center; vertical-align: middle; margin: 0 .18em; line-height: 1.55; }
+.math-cases::before { content: "{"; font-family: "Cambria Math", "Times New Roman", serif; font-size: 2.5em; line-height: 1; font-weight: 300; align-self: stretch; display: flex; align-items: center; margin-right: .06em; }
+.math-cases.rows-3::before { font-size: 3.4em; }
+.math-cases.rows-4::before { font-size: 4.3em; }
+.math-cases.rows-5::before { font-size: 5.1em; }
+.math-cases.rows-6::before { font-size: 5.9em; }
+.math-case-rows { display: flex; flex-direction: column; align-items: flex-start; gap: .12em; text-align: left; }
+.math-case { white-space: nowrap; }
 .peek-note { margin-top: 8px; font-size: 12px; color: var(--muted); }
 
 .note-box { margin-top: 13px; border-top: 1px dashed var(--line); padding-top: 12px; }
@@ -581,7 +605,18 @@ mark { background: var(--mark-bg); color: var(--mark-ink); border-radius: 3px; p
 .sync-status .ic { width: 18px; height: 18px; }
 .sync-addr { display: flex; flex-direction: column; gap: 4px; margin-bottom: 2px; }
 .sync-addr code { font-family: var(--mono); font-size: 13px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; word-break: break-all; }
+.sync-token { margin: 6px 0 2px; font-size: 12.5px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+.sync-token code { font-family: var(--mono); font-size: 15px; font-weight: 800; letter-spacing: 1px; color: var(--primary); background: var(--primary-soft); border-radius: 7px; padding: 3px 8px; }
+.sync-share-box .sync-warn { margin-top: 8px; }
 .sync-share-box .btn { margin-top: 12px; }
+.sync-manual { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 8px; }
+.sync-manual .sync-hint { margin-top: 0; }
+.sync-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 13.5px; }
+.sync-input:focus { outline: none; border-color: var(--primary); }
+.sync-card .sync-input + .sync-input { margin-top: 8px; }
+.sync-card .sync-input + .sync-hint { margin-top: 8px; }
+.sync-card .btn + .btn { margin-top: 8px; }
+.sync-code { text-transform: uppercase; letter-spacing: 2px; font-family: var(--mono); }
 .peer-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .peer-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: var(--tint); border: 1px solid var(--line); border-radius: 13px; padding: 10px 12px; color: var(--ink); cursor: pointer; font: inherit; }
 .peer-item:active { background: var(--line-soft); }

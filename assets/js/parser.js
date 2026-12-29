@@ -468,6 +468,7 @@ function sectionTypeOf(secName) {
   if (/多项选择|多选/.test(s)) return 'multiple';
   if (/单项选择|单选/.test(s)) return 'single';
   if (/判断/.test(s)) return 'judge';
+  if (/主观题|思考|讨论|案例|结构|书写|命名|完成反应|鉴别|合成|设计|反应题|计算题|例题|随堂/.test(s)) return 'short';
   if (/选择/.test(s)) return 'choice';
   return '';
 }
@@ -476,10 +477,30 @@ function normSecName(name) {
   return String(name || '').replace(RE_SEC_COUNT, '').replace(/[\s\u3000]/g, '');
 }
 
+function h5TypeName(title) {
+  return normText(String(title || '').replace(/^\d+\s*[.．、]\s*/, ''));
+}
+
+function blockKpFromNode(node) {
+  if (!node || node.nodeType !== 1) return '';
+  if (!(node.classList && node.classList.contains('kp-tag')) && !node.hasAttribute('data-kp')) return '';
+  const attr = node.getAttribute('data-kp');
+  if (attr) return normText(attr);
+  return normText(String(node.textContent || '').replace(/^\s*知识点\s*[:：]\s*/, ''));
+}
+
 function collectMergedPart(startH2) {
   const sections = [];
   let cur = null;
   let blk = null;
+  let groupTitle = '';
+  let curSub = '';
+  let pendingH5 = null;
+  let pendingKp = '';
+  const ensureSection = () => {
+    if (!cur) { cur = { name: '', blocks: [] }; sections.push(cur); }
+    return cur;
+  };
   let node = startH2.nextElementSibling;
   while (node) {
     const tag = node.tagName;
@@ -487,23 +508,71 @@ function collectMergedPart(startH2) {
     if (tag === 'H3') {
       cur = { name: normText(node.textContent || ''), blocks: [] };
       sections.push(cur);
-      blk = null;
+      blk = null; groupTitle = ''; curSub = ''; pendingH5 = null; pendingKp = '';
     } else if (tag === 'H4') {
       const t = normText(node.textContent || '');
       const m = t.match(RE_QNUM);
-      blk = { num: m ? parseInt(m[1], 10) : null, title: t, lis: [], nodes: [] };
-      if (cur) cur.blocks.push(blk);
-      else blk = null;
-    } else if (blk) {
-      if (tag === 'UL' || tag === 'OL') {
-        for (const c of Array.from(node.children)) if (c.tagName === 'LI') blk.lis.push(c);
-      } else if (tag === 'LI') {
-        blk.lis.push(node);
+      pendingH5 = null; curSub = '';
+      if (m) {
+        blk = { kind: 'h4', num: parseInt(m[1], 10), title: t, typeName: '', groupTitle: '', sub: '', lis: [], nodes: [], pNode: null, kp: pendingKp };
+        pendingKp = '';
+        ensureSection().blocks.push(blk);
       } else {
+        // 新的层级格式：H4 是测试/试卷分组标题，题目放在 H5 或 <p><strong>N.</strong> 中
+        groupTitle = t; blk = null;
+      }
+    } else if (tag === 'H5') {
+      const t = normText(node.textContent || '');
+      const m = t.match(/^(\d+)\s*[.．、]/);
+      pendingH5 = { num: m ? parseInt(m[1], 10) : null, title: t, typeName: h5TypeName(t), sub: t, groupTitle, kp: pendingKp };
+      pendingKp = ''; blk = null; curSub = t;
+    } else if (tag === 'UL' || tag === 'OL') {
+      if (pendingH5) {
+        blk = { kind: 'h5', ...pendingH5, kp: pendingKp || pendingH5.kp || '', lis: [], nodes: [], pNode: null };
+        ensureSection().blocks.push(blk);
+        pendingH5 = null; pendingKp = '';
+      }
+      if (blk) for (const c of Array.from(node.children)) if (c.tagName === 'LI') blk.lis.push(c);
+    } else if (tag === 'LI') {
+      if (pendingH5) {
+        blk = { kind: 'h5', ...pendingH5, kp: pendingKp || pendingH5.kp || '', lis: [], nodes: [], pNode: null };
+        ensureSection().blocks.push(blk);
+        pendingH5 = null; pendingKp = '';
+      }
+      if (blk) blk.lis.push(node);
+    } else if (tag === 'P') {
+      // 知识点标签：可能在题目块之前（p 题）或 H5 之后、UL 之前
+      const kpHere = blockKpFromNode(node);
+      if (kpHere) {
+        if (blk && blk.kind !== 'p' && !blk.kp) blk.kp = kpHere;
+        else pendingKp = kpHere;
+        node = node.nextElementSibling; continue;
+      }
+      const txt = normText(node.textContent || '');
+      const pm = txt.match(/^(\d+)\s*[.．、]\s*\S/);
+      if (pm && !pendingH5) {
+        // 有机化学自测题这类 <p><strong>N.</strong> ...</p> 题块
+        const b = { kind: 'p', num: parseInt(pm[1], 10), title: curSub, typeName: curSub, sub: curSub, groupTitle, lis: [], nodes: [node], pNode: node, kp: pendingKp };
+        pendingKp = ''; blk = null;
+        ensureSection().blocks.push(b);
+      } else if (pendingH5) {
+        // H5 是下一组小标题（如“一、单项选择题”），后面跟 p 题
+        curSub = pendingH5.title; pendingH5 = null; blk = null;
+        if (pm) {
+          const b = { kind: 'p', num: parseInt(pm[1], 10), title: curSub, typeName: curSub, sub: curSub, groupTitle, lis: [], nodes: [node], pNode: node, kp: pendingKp };
+          pendingKp = '';
+          ensureSection().blocks.push(b);
+        }
+      } else if (blk && blk.kind !== 'p') {
         blk.nodes.push(node);
       }
+    } else if (blk && blk.kind !== 'p') {
+      blk.nodes.push(node);
     }
     node = node.nextElementSibling;
+  }
+  for (const s of sections) {
+    s.blocks = s.blocks.filter((b) => (b.kind === 'p' ? !!b.pNode : (b.lis.length > 0 || b.kind === 'h4')));
   }
   return sections;
 }
@@ -609,7 +678,31 @@ function parseStemLi(li) {
   return { text, html };
 }
 
+function parsePAnswerBlock(blk) {
+  const raw = String(blk.pNode.textContent || '').replace(/\r/g, '').replace(/^\s*\d+\s*[.．、]\s*/, '');
+  const lines = raw.split('\n').map((s) => s.trim()).filter(Boolean);
+  let answerRaw = null;
+  const analysisLines = [];
+  for (const line of lines) {
+    const t = line.replace(/^[-–•·]\s*/, '');
+    let m = t.match(/^(?:参考|正确|标准)?\s*答\s*案\s*(?:[（(][^）)]{0,10}[）)])?\s*[:：]\s*(.*)$/);
+    if (m && answerRaw === null) { answerRaw = m[1].trim(); continue; }
+    m = t.match(/^(?:解析|分析|详解|解答)\s*[:：]\s*(.*)$/);
+    if (m) { analysisLines.push(m[1].trim()); continue; }
+    if (answerRaw && !analysisLines.length) answerRaw += '\n' + t;
+    else analysisLines.push(t);
+  }
+  const analysisText = analysisLines.filter(Boolean).join('\n');
+  return {
+    answerRaw,
+    answerHtml: answerRaw ? textToHtml(answerRaw) : '',
+    analysisText,
+    analysisHtml: analysisText ? textToHtml(analysisText) : '',
+  };
+}
+
 function parseAnswerBlock(blk) {
+  if (blk && blk.kind === 'p' && blk.pNode) return parsePAnswerBlock(blk);
   let answerRaw = null;
   let answerHtml = '';
   const analysis = [];
@@ -619,10 +712,10 @@ function parseAnswerBlock(blk) {
   for (const it of items) {
     const t = it.text;
     if (!t) continue;
-    const am = t.match(/^答案\s*[:：]\s*(.*)$/s);
+    const am = t.match(/^(?:参考|正确|标准)?\s*答\s*案\s*(?:[（(][^）)]{0,10}[）)])?\s*[:：]\s*(.*)$/s);
     if (am && answerRaw === null) {
       answerRaw = am[1].trim();
-      answerHtml = it.html.replace(/^\s*(?:<[^>]+>\s*)*(?:参考|正确|标准)?\s*答\s*案\s*[:：]\s*(?:<\/[^>]+>\s*)*/, '');
+      answerHtml = it.html.replace(/^\s*(?:<[^>]+>\s*)*(?:参考|正确|标准)?\s*答\s*案\s*(?:[（(][^）)]{0,10}[）)])?\s*[:：]\s*(?:<\/[^>]+>\s*)*/, '');
       // 有的 li 里“答案：”后面还带着换行内容
       if (answerRaw && /(?:解析|分析)\s*[:：]/.test(answerRaw)) {
         const idx = answerRaw.search(/(?:解析|分析)\s*[:：]/);
@@ -630,6 +723,12 @@ function parseAnswerBlock(blk) {
         answerRaw = answerRaw.slice(0, idx).trim();
         answerHtml = textToHtml(answerRaw);
       }
+      continue;
+    }
+    const jm = t.match(/^解答\s*(?:[（(][^）)]{0,30}[）)])?\s*[:：]\s*(.*)$/s);
+    if (jm && answerRaw === null) {
+      answerRaw = (jm[1] || '').trim();
+      answerHtml = textToHtml(answerRaw);
       continue;
     }
     const pm = t.match(/^(?:解析|分析|详解|解答)\s*[:：]\s*(.*)$/s);
@@ -657,33 +756,76 @@ function isMissingAnswerText(raw) {
   const t = String(raw || '').trim();
   if (!t) return true;
   if (t.length > 30) return false;
-  return /未标注|未附|未提供|无标准答案|答案见解析|未给出/.test(t);
+  return /未标注|未附|未提供|无固定标准答案|无标准答案|答案见解析|未给出/.test(t);
 }
 
 function parseAnswerLetters(raw) {
-  const s = String(raw || '').trim();
+  let s = String(raw || '').trim();
+  s = s.replace(/[（(][^）)]{0,20}[）)]\s*$/, '').trim();
   if (!s) return [];
   if (!/^[A-Ha-h][A-Ha-h\s,，、;；\/|·]*$/.test(s)) return [];
   return Array.from(new Set(s.match(/[A-Ha-h]/g).map((c) => c.toUpperCase())));
 }
 
-/** 把一道"按题型合并"格式的题目与对应答案块组装成标准题目对象 */
-function buildMergedQuestion(qb, ab, secName) {
-  const liEls = qb.lis;
-  if (!liEls.length) return { error: '题目为空' };
-  const stem = parseStemLi(liEls[0]);
-  if (!stem.text) return { error: '题干为空' };
+function parsePQuestionBlock(qb) {
+  const raw = String(qb.pNode.textContent || '').replace(/\r/g, '');
+  const lines = raw.split('\n').map((s) => s.trim()).filter(Boolean);
+  let first = lines.shift() || '';
+  first = first.replace(/^\s*\d+\s*[.．、]\s*/, '');
+  const stemText = normText(first);
+  const stem = { text: stemText, html: textToHtml(stemText) };
   const opts = [];
-  const notes = [];
-  for (let i = 1; i < liEls.length; i++) {
-    const li = liEls[i];
-    const t = normText(li.textContent || '');
-    if (/^注\s*[:：]/.test(t)) {
-      notes.push(t.replace(/^注\s*[:：]\s*/, ''));
+  const other = [];
+  for (const line of lines) {
+    const t = normText(line.replace(/^[-–•·]\s*/, ''));
+    const m = t.match(/^([A-H])\s*[.．、:：]\s*(.*)$/);
+    if (m) {
+      const text = cleanOptText(m[1], m[2] || '');
+      if (text) opts.push({ label: m[1], html: textToHtml(text), text, correct: false });
       continue;
     }
-    if (parseOptionLi(li, opts)) continue;
-    if (t) notes.push(t);
+    if (/^注\s*[:：]/.test(t)) { other.push(t); continue; }
+    if (t) other.push(t);
+  }
+  if (opts.length >= 2) {
+    return { stem, opts, notes: other.map((x) => x.replace(/^注\s*[:：]\s*/, '')) };
+  }
+  // 非选择题题干里的分问说明不能塞进解析，拼回题干
+  const extra = other.length ? '<br>' + other.map((x) => escapeHtml(x)).join('<br>') : '';
+  return { stem: { text: stemText + (other.length ? ' ' + other.join(' ') : ''), html: stem.html + extra }, opts, notes: [] };
+}
+
+/** 把一道"按题型合并"格式的题目与对应答案块组装成标准题目对象 */
+function buildMergedQuestion(qb, ab, secName) {
+  let stem;
+  let opts = [];
+  let notes = [];
+  if (qb.kind === 'p') {
+    const p = parsePQuestionBlock(qb);
+    stem = p.stem; opts = p.opts; notes = p.notes;
+  } else {
+    const liEls = qb.lis;
+    if (!liEls.length) return { error: '题目为空' };
+    stem = parseStemLi(liEls[0]);
+    if (!stem.text) return { error: '题干为空' };
+    for (let i = 1; i < liEls.length; i++) {
+      const li = liEls[i];
+      const t = normText(li.textContent || '');
+      if (/^注\s*[:：]/.test(t)) {
+        notes.push(t.replace(/^注\s*[:：]\s*/, ''));
+        continue;
+      }
+      if (parseOptionLi(li, opts)) continue;
+      const bm = t.match(/^(?:备选项|选项)\s*[:：]\s*(.*)$/s);
+      if (bm) {
+        const inline = splitInlineOptionsAny(bm[1]);
+        if (inline && inline.options.length >= 2) {
+          for (const o of inline.options) opts.push({ label: o.label, html: textToHtml(o.text), text: normText(o.text), correct: false });
+          continue;
+        }
+      }
+      if (t) notes.push(t);
+    }
   }
   // 同一标签只保留第一个
   const seen = new Set();
@@ -719,11 +861,19 @@ function buildMergedQuestion(qb, ab, secName) {
   const analysisHtml = [notes.length ? textToHtml(notes.map((n) => '注：' + n).join('\n')) : '', ansHtml].filter(Boolean).join('<br>');
   const analysisText = [notes.map((n) => '注：' + n).join('\n'), ans.analysisText].filter(Boolean).join('\n');
 
-  const secType = sectionTypeOf(secName);
+  const secType = sectionTypeOf(qb.typeName) || sectionTypeOf(secName);
+  const isPeiWu = /配伍/.test(String(qb.typeName || '') + String(secName || ''));
   let type = secType;
   let finalAnswer = [];
+  if (type === '' && !options.length && !noAnswer && !judgeValue(answerRaw) && !parseAnswerLetters(answerRaw).length) {
+    type = 'short';
+  }
 
-  if (type === 'term' || type === 'short' || type === 'fill') {
+  if (isPeiWu) {
+    type = 'short';
+    finalAnswer = noAnswer ? [] : answerRaw.split(/\s*[；;]\s*/).map((s) => normText(s)).filter(Boolean);
+    if (!finalAnswer.length && !noAnswer) return { error: '缺少答案' };
+  } else if (type === 'term' || type === 'short' || type === 'fill') {
     finalAnswer = noAnswer ? [] : splitAlternatives(answerRaw).map((s) => normText(s)).filter(Boolean);
     if (!finalAnswer.length && !noAnswer) return { error: '缺少答案' };
   } else {
@@ -790,6 +940,11 @@ function buildMergedQuestion(qb, ab, secName) {
   const finalOpts = choice && type !== 'judge'
     ? options.map((o) => ({ label: o.label, html: o.html, text: o.text, correct: finalAnswer.includes(o.label) }))
     : [];
+  if (isPeiWu && options.length >= 2) {
+    const optLine = '备选项：' + options.map((o) => `${o.label}. ${o.text}`).join(' ');
+    stemText += ' ' + optLine;
+    stemHtml += '<br>' + escapeHtml(optLine);
+  }
   stemText = normText(stemText);
   if (!stemText) return { error: '题干为空' };
   if (!choice && !finalAnswer.length && !noAnswer) return { error: '缺少答案' };
@@ -806,6 +961,8 @@ function buildMergedQuestion(qb, ab, secName) {
     chapter: '',
     hash: hashStr(hashSource),
   };
+  const kp = normText(qb.kp || '').slice(0, 80);
+  if (kp) q.knowledge = kp;
   if (answerNote) q.answerNote = answerNote;
   return { question: q };
 }
@@ -825,17 +982,27 @@ function parseMerged(doc) {
     const s1 = sec1[i];
     const secName = normSecName(s1.name);
     const s2 = sec2.find((x) => normSecName(x.name) === secName) || sec2[i] || null;
-    const ansByNum = new Map();
+    const ansByKey = new Map();
+    const keyOf = (b) => `${normSecName(b.groupTitle || '')}|${h5TypeName(b.typeName || b.title || '')}|${b.num}`;
     if (s2) {
-      for (const b of s2.blocks) if (b.num != null && !ansByNum.has(b.num)) ansByNum.set(b.num, b);
+      for (const b of s2.blocks) if (b.num != null && !ansByKey.has(keyOf(b))) ansByKey.set(keyOf(b), b);
     }
+    const sameCount = !!(s2 && s1.blocks.length === s2.blocks.length);
     s1.blocks.forEach((b, idx) => {
-      const ab = (b.num != null && ansByNum.get(b.num)) || (s2 && s2.blocks[idx]) || null;
+      let ab = null;
+      if (s2 && sameCount) ab = s2.blocks[idx] || null;
+      if (!ab && b.num != null) {
+        ab = ansByKey.get(keyOf(b)) || null;
+        if (!ab) ab = s2.blocks.find((x) => x.num === b.num && h5TypeName(x.typeName || x.title || '') === h5TypeName(b.typeName || b.title || '')) || null;
+        if (!ab) ab = s2.blocks.find((x) => x.num === b.num) || null;
+      }
       const r = buildMergedQuestion(b, ab, s1.name);
       if (r.question) {
         questions.push(r.question);
       } else {
-        const first = b.lis[0] ? normText(b.lis[0].textContent || '') : '';
+        const first = b.kind === 'p'
+          ? normText(b.pNode && b.pNode.textContent || '')
+          : b.lis[0] ? normText(b.lis[0].textContent || '') : '';
         skipped.push({ reason: r.error, preview: `${s1.name.replace(RE_SEC_COUNT, '')} 第 ${b.num != null ? b.num : idx + 1} 题：${first.slice(0, 32)}` });
       }
     });

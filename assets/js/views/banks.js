@@ -15,6 +15,7 @@ export function mount(el, ctx) {
           <div class="bank-row-meta">
             <span>${b.count} 题</span>
             <span>${b.chapters && b.chapters.length ? b.chapters.length + ' 章' : '未分章'}</span>
+            ${b.knowledgeCount ? `<span>${b.knowledgeCount} 个知识点</span>` : ''}
             <span>${escapeHtml(fmtDateTime(b.createdAt).slice(0, 10))} 导入</span>
           </div>
           <div class="bank-row-meta" style="margin-top:6px;gap:4px">${TYPE_ORDER.filter((t) => b.typeCounts && b.typeCounts[t]).map((t) => `<span class="badge badge-${t}">${typeLabel(t)} ${b.typeCounts[t]}</span>`).join('')}</div>

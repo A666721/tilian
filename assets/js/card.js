@@ -1,5 +1,6 @@
 // 题目卡：渲染 + 判分（练习、详情、考试、考试复盘四处共用）
 import { escapeHtml, normalizeFill, typeLabel, answerText, isSubjective } from './util.js';
+import { formatMathHtml, formatMathText } from './mathfmt.js';
 import { icon } from './ui.js';
 
 export function isChoice(type) {
@@ -79,16 +80,16 @@ function optionClass(q, s, label, ctx) {
 function answerBlockHtml(q) {
   const parts = [];
   if (!hasAnswer(q)) {
-    return `<div class="ans-line ans-text muted">${escapeHtml(q.answerNote || '原卷未提供标准答案，请参考解析')}</div>`;
+    return `<div class="ans-line ans-text muted">${formatMathText(q.answerNote || '原卷未提供标准答案，请参考解析')}</div>`;
   }
   if (isChoice(q.type)) {
     for (const letter of q.answer || []) {
       const opt = optionsOf(q).find((o) => o.label === letter);
-      parts.push(`<div class="ans-line"><span class="ans-key">${escapeHtml(letter)}</span><span>${opt ? opt.html : escapeHtml(letter)}</span></div>`);
+      parts.push(`<div class="ans-line"><span class="ans-key">${escapeHtml(letter)}</span><span>${opt ? formatMathHtml(opt.html) : escapeHtml(letter)}</span></div>`);
     }
   } else {
     for (const text of q.answer || []) {
-      parts.push(`<div class="ans-line ans-text">${escapeHtml(text)}</div>`);
+      parts.push(`<div class="ans-line ans-text">${formatMathText(text)}</div>`);
     }
   }
   return parts.join('');
@@ -113,6 +114,7 @@ export function renderCard(q, s, ctx = {}) {
   const interactive = (mode === 'practice' || mode === 'exam') && !(state.submitted && mode === 'practice' && !ctx.allowEditAfterSubmit);
   const typeBadge = `<span class="badge badge-${q.type}">${typeLabel(q.type)}</span>`;
   const chapter = q.chapter ? `<span class="q-chapter">${escapeHtml(q.chapter)}</span>` : '';
+  const knowledge = q.knowledge ? `<span class="q-kp" title="知识点">${escapeHtml(q.knowledge)}</span>` : '';
 
   let body = '';
   if (isChoice(q.type)) {
@@ -128,7 +130,7 @@ export function renderCard(q, s, ctx = {}) {
         : '';
       const key = q.type === 'judge' ? (o.label === '对' ? icon('check') : icon('x')) : escapeHtml(o.label);
       const attr = tag === 'button' ? `type="button" class="opt ${cls}" data-opt="${escapeHtml(o.label)}"` : `class="opt ${cls} static"`;
-      return `<${tag} ${attr}><span class="opt-key">${key}</span><span class="opt-html">${o.html}</span>${mark}</${tag}>`;
+      return `<${tag} ${attr}><span class="opt-key">${key}</span><span class="opt-html">${formatMathHtml(o.html)}</span>${mark}</${tag}>`;
     }).join('')}</div>`;
   } else if (q.type === 'fill') {
     const val = escapeHtml(state.selected[0] || '');
@@ -158,7 +160,7 @@ export function renderCard(q, s, ctx = {}) {
         : (!hasAnswer(q) && !isSubjective(q.type) ? `<div class="res-banner res-neutral">${icon('info')} 原卷未提供标准答案，已展示解析</div>` : ''))
       : '';
     const analysis = q.analysisHtml && q.analysisHtml.trim()
-      ? q.analysisHtml
+      ? formatMathHtml(q.analysisHtml)
       : '<span class="muted">本题未提供解析</span>';
     ansBlock = `<div class="ans-block">
       ${resBanner}
@@ -182,11 +184,11 @@ export function renderCard(q, s, ctx = {}) {
 
   return `<article class="qcard ${mode === 'exam' ? 'qcard-exam' : ''}" data-qid="${escapeHtml(q.id)}">
     <div class="q-head">
-      <div class="q-head-left">${typeBadge}${chapter}</div>
+      <div class="q-head-left">${typeBadge}${chapter}${knowledge}</div>
       <div class="q-head-right">${ctx.headRight || ''}</div>
     </div>
     <div class="q-stem ${revealable ? 'revealable' : ''}" ${revealable ? 'data-action="toggle-answer" role="button" tabindex="0"' : ''}>
-      <div class="stem-html">${q.stemHtml || `<p>${escapeHtml(q.stemText)}</p>`}</div>
+      <div class="stem-html">${q.stemHtml ? formatMathHtml(q.stemHtml) : `<p>${formatMathText(q.stemText)}</p>`}</div>
       ${hint}
     </div>
     ${body}

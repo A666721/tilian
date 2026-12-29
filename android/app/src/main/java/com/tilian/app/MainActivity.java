@@ -2,6 +2,7 @@ package com.tilian.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
@@ -22,6 +23,7 @@ import android.widget.FrameLayout;
 import androidx.webkit.WebViewAssetLoader;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -40,17 +42,34 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.HttpUrl;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+import org.json.JSONObject;
 
 /**
  * 题炼 Android 壳：一个全屏 WebView 加载打包在 assets/www 下的离线应用。
@@ -60,7 +79,8 @@ import java.util.Set;
  *  2. onShowFileChooser 打开系统文件选择器，让网页里的 <input type="file"> 能选 HTML 题库；
  *  3. 返回键优先走网页历史（hash 路由），到头了再退出；
  *  4. 局域网同步桥（TilianNative.sync*）：同一 Wi-Fi 下两台设备直传刷题进度，
- *     只用本机临时 HTTP 服务 + UDP 广播发现，不访问外网。云同步接口在前端 sync.js 预留。
+ *     只用本机临时 HTTP 服务 + UDP 广播发现；云同步桥（TilianNative.cloudRequest）
+ *     通过 HTTPS 访问用户配置的 WebDAV，原生层使用 OkHttp 以支持 PROPFIND/MKCOL 等自定义方法。
  */
 public class MainActivity extends Activity {
 
@@ -68,6 +88,15 @@ public class MainActivity extends Activity {
     private static final String START_URL = "https://appassets.androidplatform.net/assets/www/index.html";
     private static final String PREFS = "tilian";
     private static final String KEY_THEME = "theme";
+
+    /** 云同步专用 HTTP 客户端：不跟随重定向，避免把 Basic 凭据带到其他主机。 */
+    private static final OkHttpClient CLOUD_HTTP = new OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build();
 
     /** 局域网发现：固定 UDP 端口 + 约定报文（同一局域网内只有装题炼的设备会应答） */
     private static final int SYNC_DISCOVERY_PORT = 8799;
@@ -79,10 +108,16 @@ public class MainActivity extends Activity {
     private WebViewAssetLoader assetLoader;
 
     private volatile boolean syncRunning = false;
+    private volatile String syncShareToken = null;
+    private volatile boolean syncDiscoverable = false;
     private ServerSocket syncServerSocket;
     private DatagramSocket syncUdpSocket;
     private File syncShareFile;
     private File syncIncomingFile;
+    private FileOutputStream syncShareOut;
+    private final Object syncDiscoverLock = new Object();
+    private boolean syncDiscoverRunning = false;
+    private String syncDiscoverOutput = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -110,7 +145,9 @@ public class MainActivity extends Activity {
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
         s.setTextZoom(100);
-        WebView.setWebContentsDebuggingEnabled(true);
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
 
         assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -263,6 +300,14 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    private static String readStreamUtf8(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[32 * 1024];
+        int r;
+        while ((r = in.read(buf)) != -1) out.write(buf, 0, r);
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
     private static String jsonStrArray(List<String> list) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < list.size(); i++) {
@@ -284,7 +329,31 @@ public class MainActivity extends Activity {
         out.flush();
     }
 
-    /** 处理局域网内另一台设备发来的拉取请求（GET /snapshot.tilian 或 /info） */
+    /** 每次分享生成的一次性配对码（8 位十六进制）：访问快照接口必须带上，防止同 Wi-Fi 设备未配对直接拉取 */
+    private static String newSyncToken() {
+        byte[] bytes = new byte[4];
+        new SecureRandom().nextBytes(bytes);
+        StringBuilder sb = new StringBuilder();
+        for (byte b : bytes) sb.append(String.format("%02X", b & 0xFF));
+        return sb.toString();
+    }
+
+    private static String queryParam(String query, String key) {
+        if (query == null || query.isEmpty()) return "";
+        for (String kv : query.split("&")) {
+            int eq = kv.indexOf('=');
+            if (eq > 0 && key.equals(kv.substring(0, eq))) {
+                try {
+                    return URLDecoder.decode(kv.substring(eq + 1), "UTF-8");
+                } catch (Exception e) {
+                    return "";
+                }
+            }
+        }
+        return "";
+    }
+
+    /** 处理局域网内另一台设备发来的拉取请求（GET /snapshot.tilian?k=配对码） */
     private void handleSyncClient(Socket sock) {
         try {
             sock.setSoTimeout(5000);
@@ -304,10 +373,29 @@ public class MainActivity extends Activity {
             String reqText = new String(head.toByteArray(), StandardCharsets.UTF_8);
             String reqLine = reqText.split("\r?\n")[0].trim();
             String[] parts = reqLine.split(" ");
-            String path = parts.length >= 2 ? parts[1] : "/";
-            int q = path.indexOf('?');
-            if (q >= 0) path = path.substring(0, q);
+            String method = parts.length >= 1 ? parts[0] : "";
+            String rawPath = parts.length >= 2 ? parts[1] : "/";
+            String path = rawPath;
+            String query = "";
+            int q = rawPath.indexOf('?');
+            if (q >= 0) {
+                query = rawPath.substring(q + 1);
+                path = rawPath.substring(0, q);
+            }
             OutputStream out = sock.getOutputStream();
+            String currentToken = syncShareToken;
+            String reqToken = queryParam(query, "k");
+            if (currentToken == null || reqToken.isEmpty()
+                    || !MessageDigest.isEqual(currentToken.getBytes(StandardCharsets.UTF_8),
+                            reqToken.getBytes(StandardCharsets.UTF_8))) {
+                writeHttp(out, 403, "Forbidden", "text/plain; charset=utf-8",
+                        "配对码不正确，请在分享设备上查看配对码".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (!"GET".equalsIgnoreCase(method)) {
+                writeHttp(out, 405, "Method Not Allowed", "text/plain; charset=utf-8", new byte[0]);
+                return;
+            }
             if ("/snapshot.tilian".equals(path)) {
                 File f = syncShareFile;
                 if (f == null || !f.exists()) {
@@ -337,8 +425,22 @@ public class MainActivity extends Activity {
         }
     }
 
+    private synchronized void closeSyncShareOut() {
+        if (syncShareOut != null) {
+            try { syncShareOut.close(); } catch (Exception ignored) { }
+            syncShareOut = null;
+        }
+    }
+
     private synchronized void stopSyncServer() {
+        stopSyncServerInternal(true);
+    }
+
+    private synchronized void stopSyncServerInternal(boolean deleteShare) {
         syncRunning = false;
+        closeSyncShareOut();
+        syncShareToken = null;
+        syncDiscoverable = false;
         if (syncServerSocket != null) {
             try { syncServerSocket.close(); } catch (Exception ignored) { }
             syncServerSocket = null;
@@ -346,6 +448,9 @@ public class MainActivity extends Activity {
         if (syncUdpSocket != null) {
             try { syncUdpSocket.close(); } catch (Exception ignored) { }
             syncUdpSocket = null;
+        }
+        if (deleteShare && syncShareFile != null && syncShareFile.exists()) {
+            try { syncShareFile.delete(); } catch (Exception ignored) { }
         }
     }
 
@@ -370,113 +475,160 @@ public class MainActivity extends Activity {
             return deviceNameSafe();
         }
 
-        /** 清空共享快照文件，准备写入本机快照分块 */
+        /** 清空共享快照文件并保持输出流打开，准备写入本机快照分块（减少每块重开文件的开销） */
         @JavascriptInterface
-        public boolean syncBeginShare() {
+        public synchronized boolean syncBeginShare() {
             try {
+                closeSyncShareOut();
                 if (syncShareFile == null) syncShareFile = new File(getFilesDir(), "sync-share.snapshot");
-                try (FileOutputStream out = new FileOutputStream(syncShareFile, false)) {
-                    out.write(new byte[0]);
-                }
+                syncShareOut = new FileOutputStream(syncShareFile, false);
                 return true;
             } catch (Exception e) {
+                closeSyncShareOut();
                 return false;
             }
         }
 
         /** 追加一块 base64 编码的快照数据（分块写入，避免大题库一次性过桥） */
         @JavascriptInterface
-        public boolean syncWriteShareChunk(String base64) {
+        public synchronized boolean syncWriteShareChunk(String base64) {
             if (base64 == null) return false;
             try {
-                if (syncShareFile == null) syncShareFile = new File(getFilesDir(), "sync-share.snapshot");
-                byte[] data = Base64.getDecoder().decode(base64);
-                try (FileOutputStream out = new FileOutputStream(syncShareFile, true)) {
-                    out.write(data);
-                    out.flush();
+                if (syncShareOut == null) {
+                    if (syncShareFile == null) syncShareFile = new File(getFilesDir(), "sync-share.snapshot");
+                    syncShareOut = new FileOutputStream(syncShareFile, true);
                 }
+                byte[] data = Base64.getDecoder().decode(base64);
+                syncShareOut.write(data);
                 return true;
             } catch (Exception e) {
+                closeSyncShareOut();
                 return false;
             }
         }
 
-        /** 启动本机临时 HTTP 服务（随机端口）+ UDP 发现应答，返回 {ok,port,name,ips} */
+        /** 启动本机临时 HTTP 服务（随机端口）+ UDP 发现应答，返回 {ok,port,name,ips,token,discoverable} */
         @JavascriptInterface
         public String syncStartServer() {
-            try {
-                if (syncShareFile == null) syncShareFile = new File(getFilesDir(), "sync-share.snapshot");
-                if (!syncShareFile.exists()) {
-                    return "{\"ok\":false,\"error\":\"还没有准备共享数据\"}";
-                }
-                stopSyncServer();
-                final ServerSocket server = new ServerSocket(0);
-                final int port = server.getLocalPort();
-                syncServerSocket = server;
-                syncRunning = true;
-
-                Thread st = new Thread(() -> {
-                    while (syncRunning && !server.isClosed()) {
-                        try {
-                            final Socket client = server.accept();
-                            Thread ct = new Thread(() -> handleSyncClient(client), "tilian-sync-client");
-                            ct.setDaemon(true);
-                            ct.start();
-                        } catch (Exception e) {
-                            if (!syncRunning || server.isClosed()) break;
-                        }
-                    }
-                }, "tilian-sync-http");
-                st.setDaemon(true);
-                st.start();
-
-                // UDP 发现应答：收到 TILIAN_DISCOVER_V1 就回复自己的端口与机型
+            synchronized (MainActivity.this) {
                 try {
-                    final DatagramSocket udp = new DatagramSocket(null);
-                    udp.setReuseAddress(true);
-                    udp.bind(new InetSocketAddress(SYNC_DISCOVERY_PORT));
-                    syncUdpSocket = udp;
-                    Thread ut = new Thread(() -> {
-                        byte[] buf = new byte[256];
-                        while (syncRunning && !udp.isClosed()) {
+                    if (syncShareFile == null) syncShareFile = new File(getFilesDir(), "sync-share.snapshot");
+                    if (syncShareOut != null) {
+                        try { syncShareOut.flush(); } catch (Exception ignored) { }
+                        closeSyncShareOut();
+                    }
+                    if (!syncShareFile.exists()) {
+                        return "{\"ok\":false,\"error\":\"还没有准备共享数据\"}";
+                    }
+                    stopSyncServerInternal(false);
+                    final ServerSocket server = new ServerSocket(0);
+                    final int port = server.getLocalPort();
+                    final String token = newSyncToken();
+                    syncShareToken = token;
+                    syncDiscoverable = false;
+                    syncServerSocket = server;
+                    syncRunning = true;
+
+                    Thread st = new Thread(() -> {
+                        while (syncRunning && !server.isClosed()) {
                             try {
-                                DatagramPacket pkt = new DatagramPacket(buf, buf.length);
-                                udp.receive(pkt);
-                                String msg = new String(pkt.getData(), pkt.getOffset(), pkt.getLength(),
-                                        StandardCharsets.UTF_8).trim();
-                                if (SYNC_DISCOVER_REQ.equals(msg)) {
-                                    String reply = SYNC_PEER_PREFIX + port + "|" + deviceNameSafe();
-                                    byte[] outBytes = reply.getBytes(StandardCharsets.UTF_8);
-                                    udp.send(new DatagramPacket(outBytes, outBytes.length,
-                                            pkt.getAddress(), pkt.getPort()));
-                                }
+                                final Socket client = server.accept();
+                                Thread ct = new Thread(() -> handleSyncClient(client), "tilian-sync-client");
+                                ct.setDaemon(true);
+                                ct.start();
                             } catch (Exception e) {
-                                if (!syncRunning || udp.isClosed()) break;
+                                if (!syncRunning || server.isClosed()) break;
                             }
                         }
-                    }, "tilian-sync-udp");
-                    ut.setDaemon(true);
-                    ut.start();
-                } catch (Exception ignored) {
-                    // 发现端口被占用时仍可分（只是不能被自动发现）
-                }
+                    }, "tilian-sync-http");
+                    st.setDaemon(true);
+                    st.start();
 
-                return "{\"ok\":true,\"port\":" + port
-                        + ",\"name\":" + jsonStr(deviceNameSafe())
-                        + ",\"ips\":" + jsonStrArray(localIpv4Addresses()) + "}";
-            } catch (Exception e) {
-                return "{\"ok\":false,\"error\":" + jsonStr("启动局域网服务失败：" + e.getMessage()) + "}";
+                    // UDP 发现应答：收到 TILIAN_DISCOVER_V1 就回复自己的端口、配对码与机型
+                    try {
+                        final DatagramSocket udp = new DatagramSocket(null);
+                        udp.setReuseAddress(true);
+                        udp.bind(new InetSocketAddress(SYNC_DISCOVERY_PORT));
+                        syncUdpSocket = udp;
+                        syncDiscoverable = true;
+                        Thread ut = new Thread(() -> {
+                            byte[] buf = new byte[256];
+                            while (syncRunning && !udp.isClosed()) {
+                                try {
+                                    DatagramPacket pkt = new DatagramPacket(buf, buf.length);
+                                    udp.receive(pkt);
+                                    String msg = new String(pkt.getData(), pkt.getOffset(), pkt.getLength(),
+                                            StandardCharsets.UTF_8).trim();
+                                    if (SYNC_DISCOVER_REQ.equals(msg)) {
+                                        String reply = SYNC_PEER_PREFIX + port + "|" + token + "|" + deviceNameSafe();
+                                        byte[] outBytes = reply.getBytes(StandardCharsets.UTF_8);
+                                        udp.send(new DatagramPacket(outBytes, outBytes.length,
+                                                pkt.getAddress(), pkt.getPort()));
+                                    }
+                                } catch (Exception e) {
+                                    if (!syncRunning || udp.isClosed()) break;
+                                }
+                            }
+                        }, "tilian-sync-udp");
+                        ut.setDaemon(true);
+                        ut.start();
+                    } catch (Exception ignored) {
+                        // 发现端口被占用时仍可分享（页面会提示改用手动输入地址 + 配对码）
+                        syncDiscoverable = false;
+                    }
+
+                    return "{\"ok\":true,\"port\":" + port
+                            + ",\"name\":" + jsonStr(deviceNameSafe())
+                            + ",\"ips\":" + jsonStrArray(localIpv4Addresses())
+                            + ",\"token\":" + jsonStr(token)
+                            + ",\"discoverable\":" + syncDiscoverable + "}";
+                } catch (Exception e) {
+                    stopSyncServerInternal(false);
+                    return "{\"ok\":false,\"error\":" + jsonStr("启动局域网服务失败：" + e.getMessage()) + "}";
+                }
             }
         }
 
-        /** UDP 广播发现同一 Wi-Fi 下正在分享的设备，返回 [{ip,port,name}] */
+        /** UDP 广播发现同一 Wi-Fi 下正在分享的设备，返回 [{ip,port,name,token}]（同步阻塞，兼容旧调用） */
         @JavascriptInterface
         public String syncDiscover() {
+            return doSyncDiscover();
+        }
+
+        /** 异步发现：启动后台线程发送广播，前端轮询 syncDiscoverResult 避免卡住界面 */
+        @JavascriptInterface
+        public String syncDiscoverStart() {
+            synchronized (syncDiscoverLock) {
+                if (syncDiscoverRunning) return "{\"ok\":false,\"error\":\"正在查找设备，请稍候\"}";
+                syncDiscoverRunning = true;
+                syncDiscoverOutput = null;
+            }
+            Thread t = new Thread(() -> {
+                String out = doSyncDiscover();
+                synchronized (syncDiscoverLock) {
+                    syncDiscoverOutput = out;
+                    syncDiscoverRunning = false;
+                }
+            }, "tilian-sync-discover");
+            t.setDaemon(true);
+            t.start();
+            return "{\"ok\":true}";
+        }
+
+        /** 读取异步发现结果；仍在查找时返回 null */
+        @JavascriptInterface
+        public String syncDiscoverResult() {
+            synchronized (syncDiscoverLock) {
+                if (syncDiscoverRunning) return null;
+                return syncDiscoverOutput;
+            }
+        }
+
+        private String doSyncDiscover() {
             DatagramSocket socket = null;
             try {
                 socket = new DatagramSocket();
                 socket.setBroadcast(true);
-                socket.setSoTimeout(250);
                 byte[] req = SYNC_DISCOVER_REQ.getBytes(StandardCharsets.UTF_8);
                 Set<String> targets = new HashSet<>();
                 targets.add("255.255.255.255");
@@ -494,52 +646,66 @@ public class MainActivity extends Activity {
                 }
                 for (String target : targets) {
                     try {
-                        socket.send(new DatagramPacket(req, req.length,
-                                InetAddress.getByName(target), SYNC_DISCOVERY_PORT));
+                        InetAddress addr = InetAddress.getByName(target);
+                        // 即时连发两次，降低 Wi-Fi 单播/广播丢包导致的“搜不到设备”
+                        socket.send(new DatagramPacket(req, req.length, addr, SYNC_DISCOVERY_PORT));
+                        socket.send(new DatagramPacket(req, req.length, addr, SYNC_DISCOVERY_PORT));
                     } catch (Exception ignored) {
                     }
                 }
                 Set<String> ownIps = new HashSet<>(localIpv4Addresses());
-                Map<String, String> found = new LinkedHashMap<>();
-                long deadline = System.currentTimeMillis() + 1800;
-                byte[] buf = new byte[512];
-                while (System.currentTimeMillis() < deadline) {
+                Map<String, String[]> found = new LinkedHashMap<>();
+                final long start = System.currentTimeMillis();
+                final long hardDeadline = start + 900; // 最多等 900ms，比旧版 1800ms 快一倍
+                long quietUntil = 0; // 收到第一台设备回复后最多再等 180ms 收其他设备
+                while (true) {
+                    long now = System.currentTimeMillis();
+                    long deadline = quietUntil > 0 ? Math.min(hardDeadline, quietUntil) : hardDeadline;
+                    if (now >= deadline) break;
                     try {
+                        socket.setSoTimeout((int) Math.max(50, deadline - now));
+                        byte[] buf = new byte[512];
                         DatagramPacket pkt = new DatagramPacket(buf, buf.length);
                         socket.receive(pkt);
                         String msg = new String(pkt.getData(), pkt.getOffset(), pkt.getLength(),
                                 StandardCharsets.UTF_8).trim();
                         if (!msg.startsWith(SYNC_PEER_PREFIX)) continue;
                         String rest = msg.substring(SYNC_PEER_PREFIX.length());
-                        int bar = rest.indexOf('|');
-                        if (bar <= 0) continue;
+                        int bar1 = rest.indexOf('|');
+                        int bar2 = bar1 >= 0 ? rest.indexOf('|', bar1 + 1) : -1;
+                        if (bar1 <= 0 || bar2 <= bar1 + 1) continue; // 旧版本没有配对码，忽略
                         int port;
                         try {
-                            port = Integer.parseInt(rest.substring(0, bar));
+                            port = Integer.parseInt(rest.substring(0, bar1));
                         } catch (NumberFormatException e) {
                             continue;
                         }
+                        String token = rest.substring(bar1 + 1, bar2).trim();
+                        if (token.isEmpty()) continue;
                         String ip = pkt.getAddress() != null ? pkt.getAddress().getHostAddress() : null;
                         if (ip == null || ownIps.contains(ip)) continue;
-                        found.put(ip + ":" + port, rest.substring(bar + 1));
+                        found.put(ip + ":" + port, new String[]{token, rest.substring(bar2 + 1)});
+                        quietUntil = System.currentTimeMillis() + 180;
                     } catch (SocketTimeoutException ste) {
-                        // 继续等待直到 deadline
+                        if (quietUntil > 0) break;
                     } catch (Exception e) {
                         break;
                     }
                 }
                 StringBuilder sb = new StringBuilder("[");
                 boolean first = true;
-                for (Map.Entry<String, String> en : found.entrySet()) {
+                for (Map.Entry<String, String[]> en : found.entrySet()) {
                     String key = en.getKey();
                     int c = key.lastIndexOf(':');
                     String ip = key.substring(0, c);
                     String port = key.substring(c + 1);
+                    String name = en.getValue()[1];
                     if (!first) sb.append(',');
                     first = false;
                     sb.append("{\"ip\":").append(jsonStr(ip))
                             .append(",\"port\":").append(port)
-                            .append(",\"name\":").append(jsonStr(en.getValue() == null ? ip : en.getValue()))
+                            .append(",\"name\":").append(jsonStr(name == null || name.isEmpty() ? ip : name))
+                            .append(",\"token\":").append(jsonStr(en.getValue()[0]))
                             .append('}');
                 }
                 sb.append(']');
@@ -551,23 +717,35 @@ public class MainActivity extends Activity {
             }
         }
 
-        /** 拉取对端快照到应用私有文件 sync-incoming.snapshot，返回 {ok,bytes} */
+        /** 拉取对端快照到应用私有文件 sync-incoming.snapshot（必须带分享页的配对码），返回 {ok,bytes} */
         @JavascriptInterface
-        public String syncPull(String ip, int port) {
+        public String syncPull(String ip, int port, String token) {
             HttpURLConnection conn = null;
             try {
-                if (ip == null || ip.isEmpty() || port <= 0) {
+                if (ip == null || ip.isEmpty() || port <= 0 || port > 65535) {
                     return "{\"ok\":false,\"error\":\"设备地址无效\"}";
                 }
+                if (!ip.matches("[0-9a-fA-F:.]+")) {
+                    return "{\"ok\":false,\"error\":\"设备地址格式不正确\"}";
+                }
+                if (token == null || token.trim().isEmpty()) {
+                    return "{\"ok\":false,\"error\":\"缺少配对码，请在分享设备上查看\"}";
+                }
                 if (syncIncomingFile == null) syncIncomingFile = new File(getFilesDir(), "sync-incoming.snapshot");
-                conn = (HttpURLConnection) new URL("http://" + ip + ":" + port + "/snapshot.tilian").openConnection();
+                String url = "http://" + ip + ":" + port + "/snapshot.tilian?k="
+                        + URLEncoder.encode(token.trim(), "UTF-8");
+                conn = (HttpURLConnection) new URL(url).openConnection();
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(60000);
                 conn.setRequestMethod("GET");
                 conn.setUseCaches(false);
+                conn.setInstanceFollowRedirects(false);
                 int code = conn.getResponseCode();
+                if (code == 403) {
+                    return "{\"ok\":false,\"error\":\"配对码不正确（或对方已停止分享），请核对分享页上的配对码\"}";
+                }
                 if (code != 200) {
-                    return "{\"ok\":false,\"error\":" + jsonStr("对方返回错误（HTTP " + code + "）") + "}";
+                    return "{\"ok\":false,\"error\":" + jsonStr("对方返回错误（HTTP " + code + "），请确认两台设备都是最新版题炼") + "}";
                 }
                 long total = 0;
                 try (InputStream in = conn.getInputStream();
@@ -585,6 +763,70 @@ public class MainActivity extends Activity {
                 return "{\"ok\":false,\"error\":" + jsonStr("连接失败：" + e.getMessage()) + "}";
             } finally {
                 if (conn != null) conn.disconnect();
+            }
+        }
+
+        /**
+         * 云同步（WebDAV）通用 HTTPS 请求桥：在原生线程里发请求，避开 WebView CORS 限制。
+         * method 仅允许 GET/PUT/PROPFIND/MKCOL/DELETE/HEAD/OPTIONS；返回 {ok,status,body} 或 {ok:false,error}。
+         */
+        @JavascriptInterface
+        public String cloudRequest(String method, String url, String headersJson, String body) {
+            try {
+                if (method == null) return "{\"ok\":false,\"error\":\"缺少请求方法\"}";
+                String m = method.trim().toUpperCase(Locale.ROOT);
+                if (!m.matches("GET|PUT|PROPFIND|MKCOL|DELETE|HEAD|OPTIONS")) {
+                    return "{\"ok\":false,\"error\":\"不支持的请求方法\"}";
+                }
+                if (url == null || url.isEmpty()) return "{\"ok\":false,\"error\":\"请求地址为空\"}";
+                HttpUrl u = HttpUrl.parse(url);
+                if (u == null) return "{\"ok\":false,\"error\":\"请求地址格式错误\"}";
+                if (!"https".equalsIgnoreCase(u.scheme())) {
+                    return "{\"ok\":false,\"error\":\"云同步只支持 HTTPS 地址\"}";
+                }
+                // 系统 HttpURLConnection 只允许标准方法，PROPFIND/MKCOL 会被直接拒绝；
+                // 改用 OkHttp 才能向坚果云等 WebDAV 服务发自定义方法。
+                JSONObject hdr = new JSONObject(headersJson == null || headersJson.trim().isEmpty() ? "{}" : headersJson);
+                RequestBody reqBody = null;
+                if (!"GET".equals(m) && !"HEAD".equals(m)) {
+                    byte[] data = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
+                    String contentType = hdr.optString("Content-Type", "").trim();
+                    MediaType mediaType = contentType.isEmpty() ? null : MediaType.parse(contentType);
+                    // OkHttp 会用 RequestBody 的媒体类型写入 Content-Type，必须在创建时带入，
+                    // 否则请求头里的 JSON 类型会被 octet-stream 覆盖。
+                    reqBody = RequestBody.create(mediaType, data);
+                }
+                Request.Builder rb = new Request.Builder().url(u).method(m, reqBody);
+                Iterator<String> keys = hdr.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    if (k == null || k.trim().isEmpty()) continue;
+                    if ("Content-Length".equalsIgnoreCase(k) || "Host".equalsIgnoreCase(k)
+                            || "Connection".equalsIgnoreCase(k) || "Transfer-Encoding".equalsIgnoreCase(k)
+                            || "Expect".equalsIgnoreCase(k) || "Upgrade".equalsIgnoreCase(k)) continue;
+                    if (reqBody != null && "Content-Type".equalsIgnoreCase(k)) continue;
+                    rb.header(k, hdr.optString(k, ""));
+                }
+                try (Response resp = CLOUD_HTTP.newCall(rb.build()).execute()) {
+                    int code = resp.code();
+                    ResponseBody respBody = resp.body();
+                    String respText = "";
+                    if (respBody != null) respText = respBody.string();
+                    return "{\"ok\":true,\"status\":" + code + ",\"body\":" + jsonStr(respText) + "}";
+                }
+            } catch (Exception e) {
+                String msg = e.getMessage();
+                if (msg == null || msg.trim().isEmpty()) msg = e.getClass().getSimpleName();
+                return "{\"ok\":false,\"error\":" + jsonStr("网络请求失败：" + msg) + "}";
+            }
+        }
+
+        /** 读取并合并完同步数据后清理接收文件，避免题库数据长期留在私有目录 */
+        @JavascriptInterface
+        public void syncClearIncoming() {
+            try {
+                if (syncIncomingFile != null && syncIncomingFile.exists()) syncIncomingFile.delete();
+            } catch (Exception ignored) {
             }
         }
 

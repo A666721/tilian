@@ -42,6 +42,7 @@ export function rebuildIndex() {
     bankId: q.bankId,
     type: q.type,
     stemText: q.stemText,
+    knowledge: q.knowledge || '',
     options: (q.options || []).map((o) => ({ label: o.label, text: o.text })),
   })));
 }
@@ -70,11 +71,13 @@ export function getMeta(key, fallback = null) {
 function summarize(questions) {
   const typeCounts = {};
   const chapters = [];
+  const kpSet = new Set();
   for (const q of questions) {
     typeCounts[q.type] = (typeCounts[q.type] || 0) + 1;
     if (q.chapter && !chapters.includes(q.chapter)) chapters.push(q.chapter);
+    if (q.knowledge) kpSet.add(q.knowledge);
   }
-  return { typeCounts, chapters };
+  return { typeCounts, chapters, knowledgeCount: kpSet.size };
 }
 
 /** 由解析结果生成待写入的 bank + questions（不落库，供预览） */
@@ -88,7 +91,7 @@ export function buildImportPayload(parsed, filename = '', reserved = []) {
     n += 1;
   }
   const bankId = uid('bank');
-  const { typeCounts, chapters } = summarize(parsed.questions);
+  const { typeCounts, chapters, knowledgeCount } = summarize(parsed.questions);
   const bank = {
     id: bankId,
     name,
@@ -97,6 +100,7 @@ export function buildImportPayload(parsed, filename = '', reserved = []) {
     count: parsed.questions.length,
     typeCounts,
     chapters,
+    knowledgeCount,
     adapter: parsed.adapter,
   };
   const questions = parsed.questions.map((q, i) => ({
@@ -200,17 +204,21 @@ export async function markWrong(questionId) {
   return rec;
 }
 
-/** 错题重做中答对：连对 +1，连续 2 次标记为已掌握 */
+/** 错题重做中答对：连对 +1，连续 2 次标记为已掌握（记录标记时间，供多设备合并判断先后） */
 export async function markWrongCorrect(questionId) {
   const prev = state.wrong.get(questionId);
   if (!prev) return null;
+  const now = Date.now();
   const streak = (prev.rightStreak || 0) + 1;
+  const mastered = streak >= 2 ? true : !!prev.mastered;
   const rec = {
     ...prev,
     rightStreak: streak,
-    mastered: streak >= 2 ? true : prev.mastered,
-    lastRightAt: Date.now(),
+    mastered,
+    lastRightAt: now,
+    masteredAt: mastered ? (prev.mastered && prev.masteredAt ? prev.masteredAt : now) : undefined,
   };
+  if (!mastered) delete rec.masteredAt;
   await saveWrong(rec);
   return rec;
 }
@@ -219,6 +227,11 @@ export async function setWrongMastered(questionId, mastered) {
   const prev = state.wrong.get(questionId);
   if (!prev) return null;
   const rec = { ...prev, mastered: !!mastered, rightStreak: mastered ? Math.max(prev.rightStreak || 0, 2) : 0 };
+  if (mastered) {
+    if (!prev.mastered || !prev.masteredAt) rec.masteredAt = Date.now();
+  } else {
+    delete rec.masteredAt;
+  }
   await saveWrong(rec);
   return rec;
 }

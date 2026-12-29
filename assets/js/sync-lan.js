@@ -39,9 +39,14 @@ const lanTransport = {
   async publish(snapshotText, hooks = {}) {
     const b = bridge();
     if (!b) throw new Error('局域网互传需要在安卓 App 内使用');
+    // 先停掉上一轮分享服务，避免写入新快照期间旧服务读到被截断的文件
+    if (typeof b.syncStop === 'function') {
+      try { b.syncStop(); } catch (err) { /* ignore */ }
+    }
     if (b.syncBeginShare() === false) throw new Error('无法写入共享数据');
     const bytes = new TextEncoder().encode(snapshotText);
-    const CHUNK = 192 * 1024; // 原始字节：base64 后约 256KB，避免 JS 桥单次传输过大
+    const CHUNK = 512 * 1024; // 原始字节：base64 后约 683KB，减少过半 JS 桥往返与文件同步次数
+    let chunkIdx = 0;
     for (let off = 0; off < bytes.length; off += CHUNK) {
       const b64 = bytesToBase64(bytes.subarray(off, off + CHUNK));
       const ok = b.syncWriteShareChunk(b64);
@@ -49,8 +54,11 @@ const lanTransport = {
       if (typeof hooks.onProgress === 'function') {
         hooks.onProgress(Math.min(off + CHUNK, bytes.length), bytes.length);
       }
-      // 让出主线程，避免大题库时界面卡住
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      chunkIdx += 1;
+      // 每两块让出一次主线程，兼顾大数据量写入速度与界面响应
+      if (off + CHUNK < bytes.length && chunkIdx % 2 === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
     }
     const res = parseJsonSafe(b.syncStartServer());
     if (!res || !res.ok) throw new Error((res && res.error) || '启动局域网服务失败');
@@ -58,32 +66,52 @@ const lanTransport = {
     return res;
   },
 
-  /** 作为接收方：UDP 广播发现同一 Wi-Fi 下正在分享的设备 */
+  /** 作为接收方：UDP 广播发现同一 Wi-Fi 下正在分享的设备（含本次分享的配对码） */
   async discover() {
     const b = bridge();
     if (!b) throw new Error('局域网互传需要在安卓 App 内使用');
-    const list = parseJsonSafe(b.syncDiscover());
+    let raw = null;
+    if (typeof b.syncDiscoverStart === 'function' && typeof b.syncDiscoverResult === 'function') {
+      // 优先使用异步发现：原生后台线程收 UDP 回复，网页不卡住，收到第一台后约 180ms 返回
+      const started = parseJsonSafe(await b.syncDiscoverStart());
+      if (!started || !started.ok) throw new Error((started && started.error) || '查找设备失败');
+      const deadline = Date.now() + 6000;
+      while (Date.now() < deadline) {
+        raw = b.syncDiscoverResult();
+        if (raw != null) break;
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+      if (raw == null) throw new Error('查找设备超时，请重试或手动输入地址');
+    } else {
+      raw = b.syncDiscover();
+    }
+    const list = parseJsonSafe(raw);
     if (!Array.isArray(list)) throw new Error((list && list.error) || '查找设备失败');
-    return list.map((p) => ({
+    return list.filter((p) => p && p.ip && p.port && p.token).map((p) => ({
       id: `${p.ip}:${p.port}`,
       name: p.name || p.ip,
       ip: p.ip,
       port: p.port,
+      token: p.token,
     }));
   },
 
   /**
-   * 作为接收方：让原生侧下载对端快照到应用私有文件（incoming.snapshot），
+   * 作为接收方：让原生侧携带配对码下载对端快照到应用私有文件（incoming.snapshot），
    * 再通过 WebViewAssetLoader 映射的 /__sync/incoming.snapshot 同源读取（避免大文件过 JS 桥）。
    */
   async pull(peer) {
     const b = bridge();
     if (!b) throw new Error('局域网互传需要在安卓 App 内使用');
-    const res = parseJsonSafe(b.syncPull(peer.ip, peer.port));
+    const res = parseJsonSafe(b.syncPull(peer.ip, peer.port, peer.token || ''));
     if (!res || !res.ok) throw new Error((res && res.error) || '拉取失败');
     const resp = await fetch(`/__sync/incoming.snapshot?t=${Date.now()}`, { cache: 'no-store' });
     if (!resp.ok) throw new Error(`读取同步数据失败（${resp.status}）`);
-    return await resp.text();
+    const text = await resp.text();
+    if (typeof b.syncClearIncoming === 'function') {
+      try { b.syncClearIncoming(); } catch (err) { /* ignore */ }
+    }
+    return text;
   },
 
   stop() {

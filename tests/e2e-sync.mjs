@@ -9,7 +9,7 @@ const BASE = process.env.BASE_URL || 'http://127.0.0.1:5173/index.html';
 
 function mockNative(deviceName) {
   return `(() => {
-    window.__syncMock = { shareB64: '', shareChunks: [], serverInfo: null, peers: [], stops: 0 };
+    window.__syncMock = { shareB64: '', shareChunks: [], serverInfo: null, peers: [], pulls: [], clears: 0, stops: 0 };
     window.TilianNative = {
       isSystemDark: () => false,
       setTheme: () => {},
@@ -17,12 +17,16 @@ function mockNative(deviceName) {
       syncBeginShare: () => { window.__syncMock.shareB64 = ''; window.__syncMock.shareChunks = []; return true; },
       syncWriteShareChunk: (b64) => { window.__syncMock.shareChunks.push(b64); window.__syncMock.shareB64 += b64; return true; },
       syncStartServer: () => {
-        window.__syncMock.serverInfo = { ok: true, port: 8790, name: ${JSON.stringify(deviceName)}, ips: ['192.168.1.23'] };
+        window.__syncMock.serverInfo = { ok: true, port: 8790, name: ${JSON.stringify(deviceName)}, ips: ['192.168.1.23'], token: 'A1B2C3D4', discoverable: true };
         return JSON.stringify(window.__syncMock.serverInfo);
       },
       syncDiscover: () => JSON.stringify(window.__syncMock.peers),
-      syncPull: (ip, port) => JSON.stringify({ ok: true, bytes: 123 }),
+      syncDiscoverStart: () => { window.__syncMock.discoverStarted = (window.__syncMock.discoverStarted || 0) + 1; return JSON.stringify({ ok: true }); },
+      syncDiscoverResult: () => JSON.stringify(window.__syncMock.peers),
+      syncPull: (ip, port, token) => { window.__syncMock.pulls.push({ ip, port, token }); return JSON.stringify({ ok: true, bytes: 123 }); },
+      syncClearIncoming: () => { window.__syncMock.clears += 1; },
       syncStop: () => { window.__syncMock.stops += 1; },
+      cloudRequest: async () => JSON.stringify({ ok: true, status: 200, body: '{}' }),
     };
   })();`;
 }
@@ -85,6 +89,8 @@ async function main() {
     await pageA.waitForSelector('.sync-share-box');
     const addrText = await pageA.locator('.sync-addr').innerText();
     assert.ok(addrText.includes('http://192.168.1.23:8790'), '应显示局域网地址：' + addrText);
+    const tokenText = await pageA.locator('.sync-token').innerText();
+    assert.ok(tokenText.includes('A1B2C3D4'), '应显示本次分享的配对码：' + tokenText);
 
     const b64Chunks = await pageA.evaluate(() => window.__syncMock.shareChunks);
     assert.ok(b64Chunks.length >= 1, '应将快照分块写入模拟共享文件');
@@ -124,7 +130,7 @@ async function main() {
 
     // 模拟原生桥返回设备 A；/__sync/incoming.snapshot 由拦截返回 A 的快照
     await pageB.evaluate(() => {
-      window.__syncMock.peers = [{ name: '旧平板 A', ip: '192.168.1.23', port: 8790 }];
+      window.__syncMock.peers = [{ name: '旧平板 A', ip: '192.168.1.23', port: 8790, token: 'A1B2C3D4' }];
     });
     let pulled = 0;
     await pageB.route('**/__sync/incoming.snapshot*', (route) => {
@@ -145,6 +151,9 @@ async function main() {
     await pageB.click('.peer-item');
     await pageB.waitForSelector('[data-role="sync-result"]', { timeout: 10000 });
     assert.equal(pulled, 1, '应只拉取一次');
+    const pullMock = await pageB.evaluate(() => window.__syncMock);
+    assert.deepEqual(pullMock.pulls, [{ ip: '192.168.1.23', port: 8790, token: 'A1B2C3D4' }], '拉取时应把配对码传给原生接口');
+    assert.equal(pullMock.clears, 1, '读取合并后应清理接收临时文件');
     const resultText = await pageB.locator('[data-role="sync-result"]').innerText();
     assert.ok(resultText.includes('同步完成'));
     assert.ok(resultText.includes('匹配题库 1 个'), '同内容题库应匹配而不是重复：' + resultText);
@@ -174,6 +183,21 @@ async function main() {
     assert.ok(attemptCount.total >= 3, '两台设备的作答记录应合并：' + JSON.stringify(attemptCount));
     assert.equal(attemptCount.bad, 0, '作答记录的题目都应映射到本机题目');
 
+    // 手动连接：搜不到设备时输入「地址 + 配对码」也能拉取（配对码会自动转大写）
+    await pageB.fill('[data-role="manual-addr"]', '192.168.1.23:8790');
+    await pageB.fill('[data-role="manual-code"]', 'a1b2c3d4');
+    await pageB.click('[data-act="manualPull"]');
+    await pageB.waitForFunction(() => window.__syncMock.pulls.length === 2, null, { timeout: 10000 });
+    const manualPull = await pageB.evaluate(() => window.__syncMock.pulls[1]);
+    assert.deepEqual(manualPull, { ip: '192.168.1.23', port: 8790, token: 'A1B2C3D4' }, '手动连接应解析地址并把配对码转大写后传给原生');
+    await pageB.waitForFunction(
+      () => (document.querySelector('[data-role="sync-result"]')?.innerText || '').includes('错题本：新增 0 条，更新 0 条'),
+      null, { timeout: 5000 });
+    const secondResult = await pageB.locator('[data-role="sync-result"]').innerText();
+    assert.ok(secondResult.includes('错题本：新增 0 条，更新 0 条'), '重复合并不应再计入错题更新：' + secondResult);
+    assert.equal(pulled, 2, '手动连接应再拉取一次');
+    console.log('[ok] 设备 B：手动输入地址 + 配对码连接成功，重复合并无新增');
+
     // 云同步接口预留：SyncTransport 注册表含 lan，可按同一接口注册 cloud
     const transports = await pageB.evaluate(async () => {
       const m = await import('/assets/js/sync.js');
@@ -190,7 +214,25 @@ async function main() {
     await pageB.waitForSelector('.hero-stats');
     const homeText = await pageB.locator('.hero-stats').innerText();
     assert.ok(homeText.includes('32'), '首页题数仍为 32：' + homeText);
-    console.log('[ok] 设备 B：拉取并合并成功（题库不重复、错题/作答合并、云同步接口已预留）');
+
+    // 新设备的练习断点：A 答了 2 题（到第 2 题），B 只答了 1 题 → 合并后应采用 A 的进度
+    const psB = await pageB.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('tilian-practice-session') || 'null');
+      return s && { idx: s.idx, done: s.done, answers: Object.keys(s.answers || {}).length };
+    });
+    assert.ok(psB && psB.done === false, '合并后应有进行中的练习会话');
+    assert.equal(psB.idx, 1, '应采用设备 A 的进度（停在第 2 题）');
+    assert.ok(psB.answers >= 2, '设备 A 的作答应保留在会话里');
+    const continueCard = await pageB.locator('.continue-card').innerText();
+    assert.ok(continueCard.includes('进度 2 / 32 题'), '首页应显示继续卡片：' + continueCard);
+
+    // 点首页快捷「顺序练习」也要接着断点继续，而不是从第 1 题重来
+    await pageB.click('.quick-item[data-act="seq"]');
+    await pageB.waitForURL(/#\/practice/);
+    await pageB.waitForSelector('.qcard');
+    const headB = await pageB.locator('.focus-title').innerText();
+    assert.ok(headB.includes('2 / 32'), '首页「顺序练习」应续做同步来的进度：' + headB);
+    console.log('[ok] 设备 B：拉取并合并成功（题库不重复、错题/作答合并、练习断点续做、云同步接口已预留）');
 
     assert.deepEqual(errors, [], '页面不应有控制台错误：' + errors.join('\n'));
     console.log('e2e-sync 全部通过');

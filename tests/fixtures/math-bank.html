@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>数学排版测试题库</title></head>
+<body>
+<section class="quiz-pack" data-title="数学排版测试题库">
+  <h1>数学排版测试题库</h1>
+  <article class="quiz-item" data-type="single" data-chapter="随机变量函数">
+    <div class="stem">设随机变量 X 的概率密度为 f_X(x)=e^{-x}（x&gt;0）。令 Y=-2ln X，则 Y 的概率密度为（　）。</div>
+    <ul class="options">
+      <li data-label="A">f_Y(y)={ -1/2·e^(-y/2)，y&gt;0；0，其他 }</li>
+      <li data-label="B">f_Y(y)={ 1/2·e^(-y/2)，y&gt;0；0，其他 }</li>
+      <li data-label="C">f_Y(y)={ -2e^(-y/2)，y&gt;0；0，其他 }</li>
+      <li data-label="D">f_Y(y)={ 2e^(-y/2)，y&gt;0；0，其他 }</li>
+    </ul>
+    <div class="answer" data-answer="B">B</div>
+    <div class="analysis">反函数 X=e^{-y/2}，|dx/dy|=(1/2)e^{-y/2}，由密度变换公式 f_Y(y)=(1/2)e^{-y/2}（y&gt;0）。</div>
+  </article>
+  <article class="quiz-item" data-type="single" data-chapter="数字特征">
+    <div class="stem">数字特征题：已知 E(X)=∫_{-∞}^{+∞}xf(x)dx，D(X)=25，ρ_XY=0.4，则 √D(X)=（　）。</div>
+    <ul class="options">
+      <li data-label="A">5</li>
+      <li data-label="B">25</li>
+      <li data-label="C">1/5</li>
+      <li data-label="D">10</li>
+    </ul>
+    <div class="answer" data-answer="A">A</div>
+    <div class="analysis">σ=√25=5，P{X≤1/2}=∫0^{1/2}3x²dx=[x³]0^{1/2}=1/8。</div>
+  </article>
+</section>
+</body>
+</html>

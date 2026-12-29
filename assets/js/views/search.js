@@ -10,10 +10,10 @@ export function mount(el, ctx) {
   const initialQ = ctx.query.q || '';
 
   el.innerHTML = `
-    ${pageHeader({ title: '搜索', subtitle: state.questions.length ? `题干与选项同时检索 · 共 ${state.questions.length} 题` : '先导入题库后即可搜索', big: true })}
+    ${pageHeader({ title: '搜索', subtitle: state.questions.length ? `题干、选项与知识点同时检索 · 共 ${state.questions.length} 题` : '先导入题库后即可搜索', big: true })}
     <div class="search-box">
       <span class="search-ic">${icon('search')}</span>
-      <input class="search-input" type="search" data-role="q" placeholder="搜题干或选项，如：沸点、正戊烷、CH3Cl" value="${escapeHtml(initialQ)}" autocomplete="off" enterkeyhint="search">
+      <input class="search-input" type="search" data-role="q" placeholder="搜题干、选项或知识点，如：沸点、格氏试剂" value="${escapeHtml(initialQ)}" autocomplete="off" enterkeyhint="search">
       <button class="icon-btn search-clear hidden" type="button" data-role="clear" aria-label="清空">${icon('x')}</button>
     </div>
     <div class="toolbar" style="margin-top:10px">
@@ -91,11 +91,12 @@ export function mount(el, ctx) {
         <div class="result-top">
           <span class="badge badge-${item.type}">${typeLabel(item.type)}</span>
           ${item.chapter ? `<span>${escapeHtml(item.chapter)}</span>` : ''}
+          ${item.knowledge ? `<span class="q-kp">${escapeHtml(item.knowledge)}</span>` : ''}
           ${bank ? `<span>· ${escapeHtml(bank.name)}</span>` : ''}
         </div>
         <div class="result-stem">${highlight(stemSnip, phrases)}</div>
         ${optsHtml}
-        <div class="result-foot">${icon('right')} 点一下看答案与解析${h.inStem ? ' · 题干命中' : ' · 选项命中'}</div>
+        <div class="result-foot">${icon('right')} 点一下看答案与解析${h.inStem ? ' · 题干命中' : (h.inKnowledge ? ' · 知识点命中' : ' · 选项命中')}</div>
       </div>`;
     }).join('');
   }
