@@ -104,7 +104,16 @@ node tests/merged-scan.mjs  # 打印五科题库解析统计（解析题数 / �
 
 > `tests/merged.test.mjs`、`tests/e2e-merged.mjs` 默认读取 `C:/Users/ding/Desktop/期末复习题库`（可用环境变量 `FENMO_DIR` 指定），目录不存在时自动跳过。五科去重版解析结果：分析化学 639/642、医药数理统计 147/147、有机化学 1297/1440（含 289 张图、55 道原卷无答案题）、药事管理学 657/657、药理学 1890/1908；被跳过的均为原卷本身选项残缺/答案越界的缺陷题。
 
-本地打 APK 需要 JDK 17+、Android SDK（platform 35、build-tools 35.0.0）与 Gradle 8.11+：
+本地打 APK 需要 JDK 17+、Android SDK（platform 35、build-tools 35.0.0）与 Gradle 8.11+。
+
+**Windows 本机一键打包**（在本地电脑上构建，不依赖 GitHub Actions；脚本会自动拉取最新代码、临时切阿里云镜像源、调用本机 JDK 21 + Android SDK + Gradle，并把产物收集到 `dist\`）：
+
+```powershell
+.\build-local.ps1
+# 产物：dist\tilian-<版本号>.apk
+```
+
+Linux / 通用命令：
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
