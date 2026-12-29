@@ -1,5 +1,5 @@
 // Service Worker：离线缓存应用壳（改了前端文件后请把 VERSION 加 1）
-const VERSION = 'tilian-v6';
+const VERSION = 'tilian-v7';
 const CORE = [
   './',
   './index.html',
@@ -7,6 +7,8 @@ const CORE = [
   './assets/css/app.css',
   './assets/js/app.js',
   './assets/js/theme.js',
+  './assets/js/sync.js',
+  './assets/js/sync-lan.js',
   './assets/js/util.js',
   './assets/js/db.js',
   './assets/js/parser.js',
@@ -24,6 +26,7 @@ const CORE = [
   './assets/js/views/notes.js',
   './assets/js/views/practice.js',
   './assets/js/views/exam.js',
+  './assets/js/views/sync.js',
   './assets/icons/icon.svg',
   './assets/icons/maskable.svg',
   './sample/sample-bank.html',

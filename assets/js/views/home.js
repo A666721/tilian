@@ -111,10 +111,11 @@ export function mount(el, ctx) {
       <div class="home-foot">
         ${bankCount ? `<button class="btn btn-ghost btn-mini" type="button" data-act="import">${icon('upload')}导入题库</button>` : ''}
         <button class="btn btn-ghost btn-mini" type="button" data-act="theme">${icon('theme')}背景</button>
+        <a class="btn btn-ghost btn-mini" href="#/sync">${icon('sync')}同步</a>
         <button class="btn btn-ghost btn-mini" type="button" data-act="help">${icon('info')}格式说明</button>
         ${bankCount || noteCount ? `<button class="btn btn-mini btn-danger" type="button" data-act="clear">${icon('trash')}清空数据</button>` : ''}
       </div>
-      <div class="home-note">数据只保存在这台设备上 · 当前版本 v1.2.3</div>`;
+      <div class="home-note">数据只保存在这台设备上 · 局域网可互传进度 · 当前版本 v1.2.4</div>`;
 
     el.querySelectorAll('.quick-item').forEach((btn) => {
       btn.classList.add('quick-item');

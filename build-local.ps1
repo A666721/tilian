@@ -5,11 +5,14 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
-# 可按本机情况修改下面三个路径（也可提前用同名环境变量指定）
+# 构建依赖全部放在 E 盘（C 盘空间紧张）：JDK / Android SDK / Gradle / Gradle 缓存 / AVD
+# 可按本机情况修改下面几个路径（也可提前用同名环境变量指定）
 if (-not $env:JAVA_HOME)    { $env:JAVA_HOME    = 'E:\Java\jdk-21' }
-if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = 'C:\Users\ding\android-build\sdk' }
+if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = 'E:\android-build\sdk' }
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
-$gradle = 'C:\Users\ding\android-build\gradle-8.13\bin\gradle.bat'
+if (-not $env:GRADLE_USER_HOME)  { $env:GRADLE_USER_HOME  = 'E:\gradle-home' }
+if (-not $env:ANDROID_USER_HOME) { $env:ANDROID_USER_HOME = 'E:\android-home' }
+$gradle = 'E:\android-build\gradle-8.13\bin\gradle.bat'
 
 # 1. 拉取最新代码（有冲突时先手动处理）
 Write-Host '== 拉取最新代码' -ForegroundColor Cyan

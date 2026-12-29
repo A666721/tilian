@@ -1,6 +1,6 @@
 # 题炼 · 离线刷题 App
 
-把 HTML 题库装进手机，离线刷题：**导入 HTML、搜索题干与选项、点题看答案解析、顺序练习、题型练习、模拟考试、错题本、笔记**。全部数据保存在本机，不联网、不申请任何权限。
+把 HTML 题库装进手机，离线刷题：**导入 HTML、搜索题干与选项、点题看答案解析、顺序练习、题型练习、模拟考试、错题本、笔记**。全部数据保存在本机，不访问外网；两台设备连同一个 Wi-Fi 时可互传并合并刷题进度（仅此功能用到网络权限）。
 
 - **Android 安装包（APK）**：见 [Releases](https://github.com/A666721/tilian/releases/latest)（每次推送 main 分支后由 GitHub Actions 自动构建，文件名 `tilian.apk`）
 - **网页版（PWA，可添加到主屏幕）**：<https://a666721.github.io/tilian/>（GitHub Pages 已开启，推送 main 自动更新；手机 Chrome 菜单「添加到主屏幕」后可全屏离线使用）
@@ -19,6 +19,7 @@
 | 错题本 | 练习 / 考试答错自动收录；记录错误次数与最近错误时间；可重做、移出、标记已掌握（错题重做连续答对 2 次自动标记） |
 | 笔记 | 题目笔记（在解析下方随时写）+ 独立笔记（章节总结）；自动保存，可搜索、可删除 |
 | 背景设置 | 首页底部「背景」：纯白 / 纯黑 / 跟随系统三选一，立即生效并记住；纯黑下状态栏、导航栏与全部页面配色一起变暗 |
+| 局域网同步 | 首页底部「同步」：两台设备连同一 Wi-Fi，一台点「分享本机进度」，另一台「查找局域网设备」→ 点设备名拉取并合并且不删本机数据（支持两台设备各自导入的同一份题库自动对齐不重复；错题本取较大错误次数并保留已掌握，笔记以更新时间新者为准，作答/考试记录去重并入，进行中的练习/考试取进度更靠后的一方）。数据只在两台设备间直传；云同步（WebDAV 等）已在 `assets/js/sync.js` 预留 `SyncTransport` 接口，后续注册通道即可接入 |
 
 ## 导入的 HTML 格式
 
@@ -67,7 +68,9 @@ assets/
     card.js                题目卡渲染与判分（练习 / 详情 / 考试 / 复盘共用）
     ui.js                  图标、Toast、弹窗、确认框、格式说明、背景设置弹窗
     theme.js               背景主题（纯白 / 纯黑 / 跟随系统）：读写偏好、套用 data-theme、同步原生壳
-    views/                 页面：home / banks / bank / detail / search / wrong / notes / practice / exam
+    sync.js                刷题进度同步：快照导出 / 合并（题库内容指纹对齐）/ SyncTransport 通道注册表（云同步预留接口）
+    sync-lan.js            局域网通道（SyncTransport id='lan'）：经原生桥分块共享快照，UDP 发现 + HTTP 拉取
+    views/                 页面：home / banks / bank / detail / search / wrong / notes / practice / exam / sync
 android/                   原生 WebView 壳（Gradle 工程，纯 Java，无第三方依赖除 androidx.webkit）
   app/src/main/java/com/tilian/app/MainActivity.java
   app/build.gradle.kts     构建时自动把根目录 Web 资源复制进 assets/www
@@ -98,6 +101,7 @@ npx playwright install chromium   # 首次跑端到端前安装浏览器
 node tests/e2e.mjs          # 浏览器端到端冒烟测试（导入→搜索→练习→错题→笔记→考试→持久化）
 node tests/e2e-switch.mjs   # 切换题库回归测试（上一个题库的练习没做完时切到另一个题库，不应串成上一题库的题）
 node tests/e2e-theme.mjs    # 背景设置回归测试（纯白 / 纯黑 / 跟随系统、刷新后保持、系统深浅色切换）
+node tests/e2e-sync.mjs     # 局域网同步端到端测试（两台设备模拟：分享 → 发现 → 拉取合并，题库不重复、错题/作答合并、云同步接口预留）
 node tests/e2e-merged.mjs   # 用桌面「期末复习题库」真实文件验证：导入 分析化学/有机化学、名词解释练习、无答案题、图片渲染
 node tests/merged-scan.mjs  # 打印五科题库解析统计（解析题数 / 跳过 / 题型分布）
 ```
@@ -127,9 +131,9 @@ gradle -p android assembleDebug
 
 - **APK 使用固定自用签名**（`android/tilian.keystore`，口令 `REMOVED`，随仓库公开）：本机构建与 GitHub Actions 构建签名一致，因此任何新版本都能直接覆盖安装、保留数据。这套签名仅供自用学习，**不要用于应用商店发布**；要上架时换用自己的私有 keystore 即可。首次从旧的 debug 签名版切换过来时需要先卸载一次。
 - **最低系统**：Android 8.0（API 26）及以上；网页版需要现代 Chrome / Edge / Safari。
-- **完全离线**：无网络权限、无存储权限；题库文件通过系统文件选择器（SAF）读取。
+- **默认离线**：除局域网同步外不访问网络；唯一权限 `INTERNET` 只用于同一 Wi-Fi 下两台设备直连（本机临时 HTTP 服务 + UDP 发现，并允许明文 HTTP 访问局域网）；无存储权限，题库文件通过系统文件选择器（SAF）读取。
 - **数据位置**：IndexedDB（题库、题目、错题、笔记、作答记录、考试记录）+ localStorage（进行中的练习 / 考试会话）。卸载应用或清除站点数据会清空，请知悉。
 - **简答 / 名词解释**不参与自动判分：练习中自评「答对 / 没答对」，考试中作为自评题，对照参考答案自评。
 - **原卷缺答案的题**（期末题库里个别题）：照常可看题、看解析，但提交后只展示「原卷未提供标准答案」，不判对错、不计入统计、不进入错题本，考试中也归入自评题。
 - **导入耗时参考**：桌面端 Chromium 导入有机化学 12.3MB（1297 题、289 张内嵌图）约 1.4 秒；手机端会慢几倍，属正常。
-- 暂未实现：云同步、多设备、iOS 构建（业务代码全部为纯 Web，后续可直接用 Capacitor 打包）。
+- 暂未实现：具体的云同步服务（WebDAV / 自建服务等，`assets/js/sync.js` 已预留 `SyncTransport` 接口与同步页占位说明，后续实现通道并 `registerSyncTransport('cloud', …)` 即可接入）、iOS 构建（业务代码全部为纯 Web，后续可直接用 Capacitor 打包）。

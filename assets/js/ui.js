@@ -29,6 +29,9 @@ const ICON_PATHS = {
   sun: '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/>',
   moon: '<path d="M19.5 14.2A8 8 0 0 1 9.8 4.5 8.2 8.2 0 1 0 19.5 14.2Z"/>',
   theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/>',
+  sync: '<path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L19.5 8.8"/><path d="M19.5 4.5v4.3h-4.3"/><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3L4.5 15.2"/><path d="M4.5 19.5v-4.3h4.3"/>',
+  wifi: '<path d="M3.5 9.2a13 13 0 0 1 17 0"/><path d="M6.4 12.4a8.8 8.8 0 0 1 11.2 0"/><path d="M9.2 15.5a4.6 4.6 0 0 1 5.6 0"/><circle cx="12" cy="18.6" r=".7" fill="currentColor" stroke="none"/>',
+  cloud: '<path d="M7.5 18.5h9.2a4 4 0 0 0 .6-7.95A6 6 0 0 0 5.7 10.9 3.8 3.8 0 0 0 7.5 18.5Z"/>',
 };
 
 export function icon(name, cls = '') {

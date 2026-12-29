@@ -12,6 +12,7 @@ import * as wrong from './views/wrong.js';
 import * as notes from './views/notes.js';
 import * as practice from './views/practice.js';
 import * as exam from './views/exam.js';
+import * as sync from './views/sync.js';
 
 const TABS = [
   { id: 'home', label: '首页', icon: 'home', hash: '#/home' },
@@ -30,6 +31,7 @@ const ROUTES = [
   { re: /^\/wrong\/?$/, mod: wrong, tab: 'wrong' },
   { re: /^\/notes\/?$/, mod: notes, tab: 'notes' },
   { re: /^\/practice\/?$/, mod: practice, tab: '' },
+  { re: /^\/sync\/?$/, mod: sync, tab: '' },
   { re: /^\/exam\/setup\/?$/, mod: exam, method: 'mountSetup', tab: '' },
   { re: /^\/exam\/run\/?$/, mod: exam, method: 'mountRun', tab: '' },
   { re: /^\/exam\/result\/?$/, mod: exam, method: 'mountResult', tab: '' },

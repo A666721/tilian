@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 不需要任何权限：题库文件通过系统文件选择器读取，应用不联网、不采集数据 -->
+    <!-- 局域网互传需要网络权限：只用于同一 Wi-Fi 下两台设备直连（起本机 HTTP / UDP 发现），不访问外网。
+         云同步接口预留后如接入 WebDAV 等云服务也复用该权限。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:allowBackup="true"
+        android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
