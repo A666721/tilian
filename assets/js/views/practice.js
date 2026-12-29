@@ -40,6 +40,27 @@ export function mount(el, ctx) {
   let session = null;
   let finishHandler = null;
 
+  /* ---------- 答对自动下一题 ---------- */
+  const AUTO_NEXT_MS = 800; // 答对后停留一下让用户看到结果，再自动进入下一题
+  let autoNextTimer = null;
+  function cancelAutoNext() {
+    if (autoNextTimer) {
+      clearTimeout(autoNextTimer);
+      autoNextTimer = null;
+    }
+  }
+  function scheduleAutoNext(qid) {
+    cancelAutoNext();
+    autoNextTimer = setTimeout(() => {
+      autoNextTimer = null;
+      const cur = currentQ();
+      if (!cur || cur.id !== qid) return; // 已经手动切题，不能再跳
+      const a = getAns(session, cur.id);
+      if (!a.submitted || a.correct !== true) return;
+      goNext();
+    }, AUTO_NEXT_MS);
+  }
+
   /* ---------- 决定进入哪个状态 ---------- */
   let saved = loadPractice();
   if (q.fresh === '1') {
@@ -131,6 +152,7 @@ export function mount(el, ctx) {
   /* ---------- 渲染：做题 ---------- */
   function renderRunner() {
     if (finishHandler) { finishHandler(); finishHandler = null; }
+    cancelAutoNext();
     if (session.idx >= session.queue.length) {
       finishSession();
       return;
@@ -224,6 +246,7 @@ export function mount(el, ctx) {
         persist();
         renderRunner();
         await applyResult(question, ans, ans.correct);
+        if (ans.correct === true && currentQ() && currentQ().id === question.id) scheduleAutoNext(question.id);
         return;
       }
     });
@@ -328,6 +351,7 @@ export function mount(el, ctx) {
     await applyResult(question, ans, correct);
     if (ans.wrongAdded) toast('已加入错题本', 'info', 1400);
     if (ans.masteredNow) toast('连续答对 2 次，已标记为掌握', 'ok', 1800);
+    if (correct === true && currentQ() && currentQ().id === question.id) scheduleAutoNext(question.id);
   }
 
   /* ---------- 退出 / 下一题 / 完成 ---------- */
@@ -336,6 +360,7 @@ export function mount(el, ctx) {
   }
 
   function goNext() {
+    cancelAutoNext();
     const question = currentQ();
     if (question) {
       const ans = getAns(session, question.id);
@@ -405,6 +430,7 @@ export function mount(el, ctx) {
     const act = actEl.getAttribute('data-act');
 
     if (act === 'exit') {
+      cancelAutoNext();
       location.hash = exitTarget();
     } else if (act === 'submit') {
       if (actEl.disabled) return;
@@ -420,6 +446,7 @@ export function mount(el, ctx) {
     } else if (act === 'next') {
       goNext();
     } else if (act === 'prev') {
+      cancelAutoNext();
       if (session.idx > 0) {
         session.idx -= 1;
         persist();
@@ -444,6 +471,7 @@ export function mount(el, ctx) {
   }
 
   return () => {
+    cancelAutoNext();
     el.removeEventListener('click', onClick);
     cleanupBars();
   };

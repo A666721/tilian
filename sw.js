@@ -1,5 +1,5 @@
 // Service Worker：离线缓存应用壳（改了前端文件后请把 VERSION 加 1）
-const VERSION = 'tilian-v5';
+const VERSION = 'tilian-v6';
 const CORE = [
   './',
   './index.html',

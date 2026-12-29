@@ -114,7 +114,7 @@ export function mount(el, ctx) {
         <button class="btn btn-ghost btn-mini" type="button" data-act="help">${icon('info')}格式说明</button>
         ${bankCount || noteCount ? `<button class="btn btn-mini btn-danger" type="button" data-act="clear">${icon('trash')}清空数据</button>` : ''}
       </div>
-      <div class="home-note">数据只保存在这台设备上 · 当前版本 v1.2.2</div>`;
+      <div class="home-note">数据只保存在这台设备上 · 当前版本 v1.2.3</div>`;
 
     el.querySelectorAll('.quick-item').forEach((btn) => {
       btn.classList.add('quick-item');

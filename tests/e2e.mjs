@@ -101,15 +101,23 @@ async function main() {
   assert.ok((await page.locator('.ans-block').innerText()).includes('色散力'));
   console.log('[ok] 顺序练习答对第 1 题');
 
-  // 下一题（第 2 题：甲烷氯代，正确 A，故意答 B）
-  await page.click('[data-act="next"]');
-  await page.waitForSelector('.qcard');
+  // 答对后自动进入下一题（不用点“下一题”）
+  await page.waitForFunction(
+    () => (document.querySelector('.focus-title')?.innerText || '').includes('2 / 32'),
+    null, { timeout: 5000 });
   headText = await page.locator('.focus-title').innerText();
-  assert.ok(headText.includes('2 / 32'), '应到第 2 题：' + headText);
+  assert.ok(headText.includes('2 / 32'), '应自动到第 2 题：' + headText);
+  console.log('[ok] 答对后自动进入下一题');
+
+  // 第 2 题：甲烷氯代，正确 A，故意答 B → 答错不自动跳题
+  await page.waitForSelector('.qcard');
   await page.click('.opt[data-opt="B"]');
   await page.click('[data-act="submit"]');
   await page.waitForSelector('.res-banner.res-bad');
   await page.waitForSelector('.toast:has-text("已加入错题本")');
+  await page.waitForTimeout(1100);
+  headText = await page.locator('.focus-title').innerText();
+  assert.ok(headText.includes('2 / 32'), '答错后不应自动跳题：' + headText);
   // 退出练习 → 回到题库详情
   await page.click('[data-act="exit"]');
   await page.waitForURL(/#\/bank\//);
@@ -131,9 +139,8 @@ async function main() {
   await page.click('.opt[data-opt="A"]');
   await page.click('[data-act="submit"]');
   await page.waitForSelector('.res-banner.res-ok');
-  // 完成 → 完成页
-  await page.click('[data-act="next"]');
-  await page.waitForSelector('.finish-card');
+  // 唯一一题答对 → 自动完成，进入结算页
+  await page.waitForSelector('.finish-card', { timeout: 5000 });
   const finishText = await page.locator('.finish-card').innerText();
   assert.ok(finishText.includes('这一轮练完了'));
   assert.ok(finishText.includes('100%'));

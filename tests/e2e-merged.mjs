@@ -76,8 +76,8 @@ async function main() {
   // 自评按钮 → 点“我答对了”
   await page.click('[data-self="yes"]');
   await page.waitForSelector('.res-banner.res-ok');
-  await page.click('[data-act="next"]');
-  await page.waitForFunction(() => document.querySelector('.focus-title').textContent.includes('2 / 3'));
+  // 自评答对后自动进入下一题
+  await page.waitForFunction(() => document.querySelector('.focus-title').textContent.includes('2 / 3'), null, { timeout: 5000 });
   await page.click('[data-act="exit"]');
   await page.waitForURL(/#\/bank\//);
   console.log('[ok] 名词解释题型练习：作答 → 参考答案 → 自评');
