@@ -1,0 +1,32 @@
+name: Apply auto-next patch (temporary)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-auto-next.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract patch files and commit
+        run: |
+          curl -fsSL -o /tmp/patch.zip https://aka.doubaocdn.com/s/fWQLAtCKzt
+          unzip -o /tmp/patch.zip -d .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo "no changes" || git commit -m "feat: 练习答对后自动进入下一题，版本 1.2.3"
+          git push origin HEAD:main
+
+      - name: Dispatch APK build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run android.yml --repo "${{ github.repository }}" --ref main
