@@ -8,6 +8,8 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.view.View;
 import android.view.Window;
 import android.webkit.ValueCallback;
@@ -45,6 +47,7 @@ import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
@@ -60,6 +63,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
@@ -833,6 +841,85 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void syncStop() {
             stopSyncServer();
+        }
+
+        // ── 敏感配置加密存储桥：WebDAV 账号密码等不再明文落 localStorage ──
+        // 密钥存 AndroidKeyStore（不可导出），值以 AES-256-GCM 加密后存应用私有
+        // SharedPreferences；仅在 JS 主动调用时写入/读取，不回传给日志。
+        private static final String SECURE_KEY_ALIAS = "tilian-secure";
+        private static final String SECURE_PREF_PREFIX = "sec_";
+
+        private static boolean secureKeyNameValid(String key) {
+            return key != null && key.matches("[A-Za-z0-9._-]{1,64}");
+        }
+
+        private SecretKey getOrCreateSecureKey() throws Exception {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            if (!ks.containsAlias(SECURE_KEY_ALIAS)) {
+                KeyGenerator kg = KeyGenerator.getInstance(
+                        KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+                kg.init(new KeyGenParameterSpec.Builder(SECURE_KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build());
+                kg.generateKey();
+            }
+            return ((KeyStore.SecretKeyEntry) ks.getEntry(SECURE_KEY_ALIAS, null)).getSecretKey();
+        }
+
+        private boolean setSecureStringInternal(String key, String value) {
+            if (!secureKeyNameValid(key) || value == null) return false;
+            try {
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.ENCRYPT_MODE, getOrCreateSecureKey());
+                String packed = Base64.getEncoder().encodeToString(c.getIV())
+                        + ":" + Base64.getEncoder().encodeToString(c.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString(SECURE_PREF_PREFIX + key, packed).apply();
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        /** 返回明文（仅限本机 JS 桥调用）；无值或损坏时返回 null */
+        private String getSecureStringInternal(String key) {
+            if (!secureKeyNameValid(key)) return null;
+            try {
+                String packed = getSharedPreferences(PREFS, MODE_PRIVATE)
+                        .getString(SECURE_PREF_PREFIX + key, null);
+                if (packed == null) return null;
+                int sep = packed.indexOf(':');
+                if (sep <= 0) return null;
+                byte[] iv = Base64.getDecoder().decode(packed.substring(0, sep));
+                byte[] ct = Base64.getDecoder().decode(packed.substring(sep + 1));
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(Cipher.DECRYPT_MODE, getOrCreateSecureKey(), new GCMParameterSpec(128, iv));
+                return new String(c.doFinal(ct), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean setSecureString(String key, String value) {
+            return setSecureStringInternal(key, value);
+        }
+
+        @JavascriptInterface
+        public String getSecureString(String key) {
+            return getSecureStringInternal(key);
+        }
+
+        @JavascriptInterface
+        public boolean clearSecureString(String key) {
+            if (!secureKeyNameValid(key)) return false;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .remove(SECURE_PREF_PREFIX + key).apply();
+            return true;
         }
     }
 

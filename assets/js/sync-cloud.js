@@ -31,17 +31,47 @@ export function normalizeCloudUrl(raw) {
   return url.toString();
 }
 
+/** 安卓壳的加密存储桥：凭据经 AES-GCM（AndroidKeyStore）落盘，不再明文进 localStorage */
+function nativeSecrets() {
+  if (typeof window === 'undefined' || !window.TilianNative) return null;
+  if (typeof window.TilianNative.getSecureString !== 'function') return null;
+  return window.TilianNative;
+}
+
+function cloudConfigFrom(parsed) {
+  if (!parsed || typeof parsed !== 'object') return defaultConfig();
+  let url = DEFAULT_CLOUD_URL;
+  try { if (parsed.url) url = normalizeCloudUrl(parsed.url); } catch (err) { /* 保留默认地址，不丢账号 */ }
+  return {
+    url,
+    username: String(parsed.username || ''),
+    password: String(parsed.password || ''),
+  };
+}
+
 export function loadCloudConfig() {
+  // 1) 安卓壳：优先读加密存储；发现 localStorage 里的旧明文则迁移后删除
+  const native = nativeSecrets();
+  if (native) {
+    try {
+      const raw = native.getSecureString(CLOUD_CONFIG_KEY);
+      if (raw) return cloudConfigFrom(JSON.parse(raw));
+    } catch (err) { /* 解密失败则尝试迁移路径 */ }
+    try {
+      const legacy = localStorage.getItem(CLOUD_CONFIG_KEY);
+      if (legacy) {
+        const migrated = cloudConfigFrom(JSON.parse(legacy));
+        native.setSecureString(CLOUD_CONFIG_KEY, JSON.stringify(migrated));
+        localStorage.removeItem(CLOUD_CONFIG_KEY);
+        return migrated;
+      }
+    } catch (err) { /* 迁移失败不阻塞读取 */ }
+    return defaultConfig();
+  }
+  // 2) 网页版（无原生桥）：沿用 localStorage
   try {
     const parsed = JSON.parse(localStorage.getItem(CLOUD_CONFIG_KEY) || 'null');
-    if (!parsed || typeof parsed !== 'object') return defaultConfig();
-    let url = DEFAULT_CLOUD_URL;
-    try { if (parsed.url) url = normalizeCloudUrl(parsed.url); } catch (err) { /* 保留默认地址，不丢账号 */ }
-    return {
-      url,
-      username: String(parsed.username || ''),
-      password: String(parsed.password || ''),
-    };
+    return cloudConfigFrom(parsed);
   } catch (err) {
     return defaultConfig();
   }
@@ -61,7 +91,15 @@ export function normalizeCloudConfig(input) {
 
 export function saveCloudConfig(input) {
   const cfg = normalizeCloudConfig(input);
-  localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify(cfg));
+  const text = JSON.stringify(cfg);
+  const native = nativeSecrets();
+  if (native) {
+    // 安卓壳：写加密存储；顺手清掉可能残留的旧明文
+    native.setSecureString(CLOUD_CONFIG_KEY, text);
+    try { localStorage.removeItem(CLOUD_CONFIG_KEY); } catch (err) { /* ignore */ }
+  } else {
+    localStorage.setItem(CLOUD_CONFIG_KEY, text);
+  }
   return cfg;
 }
 
