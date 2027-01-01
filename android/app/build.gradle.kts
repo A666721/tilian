@@ -14,24 +14,41 @@ android {
         versionName = "1.2.5"
     }
 
-    // 固定自用签名（android/tilian.keystore 随仓库提交）：本机与 GitHub Actions 打出的包签名一致，
-    // 以后任何新版本都能直接覆盖安装。仅供自用学习，不要用这套签名上架应用商店。
+    // 固定自用签名：签名密钥与密码不再入库（历史已清除）。
+    // 本地打包：把 tilian.keystore 放到 android/ 目录（已被 .gitignore 忽略），
+    //   并在 android/local.properties 里加两行：
+    //     tilian.keystore.password=你的store密码
+    //     tilian.key.password=你的key密码
+    // GitHub Actions：由 secrets TILIAN_KEYSTORE_BASE64 / TILIAN_KEYSTORE_PASSWORD / TILIAN_KEY_PASSWORD 注入。
+    val keystoreFile = rootProject.file("tilian.keystore")
+    val localProps = java.util.Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val tilianStorePassword = System.getenv("TILIAN_KEYSTORE_PASSWORD")
+        ?: localProps.getProperty("tilian.keystore.password") ?: ""
+    val tilianKeyPassword = System.getenv("TILIAN_KEY_PASSWORD")
+        ?: localProps.getProperty("tilian.key.password") ?: tilianStorePassword
+    val tilianSigningReady = keystoreFile.exists() && tilianStorePassword.isNotEmpty()
+
     signingConfigs {
-        create("tilian") {
-            storeFile = rootProject.file("tilian.keystore")
-            storePassword = "REMOVED"
-            keyAlias = "tilian"
-            keyPassword = "REMOVED"
+        if (tilianSigningReady) {
+            create("tilian") {
+                storeFile = keystoreFile
+                storePassword = tilianStorePassword
+                keyAlias = "tilian"
+                keyPassword = tilianKeyPassword
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("tilian")
+            if (tilianSigningReady) signingConfig = signingConfigs.getByName("tilian")
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("tilian")
+            if (tilianSigningReady) signingConfig = signingConfigs.getByName("tilian")
         }
     }
 
