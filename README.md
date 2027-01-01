@@ -134,7 +134,7 @@ gradle -p android assembleDebug
 
 ## 说明与边界
 
-- **APK 使用固定自用签名**（`android/tilian.keystore`，口令 `REMOVED`，随仓库公开）：本机构建与 GitHub Actions 构建签名一致，因此任何新版本都能直接覆盖安装、保留数据。这套签名仅供自用学习，**不要用于应用商店发布**；要上架时换用自己的私有 keystore 即可。首次从旧的 debug 签名版切换过来时需要先卸载一次。
+- **APK 使用固定自用签名**（`android/tilian.keystore`，**不随仓库提交**）：签名文件与口令仅保存在本机（`android/local.properties` 配置口令）与 GitHub 仓库 Secrets 中，本机构建与 GitHub Actions 构建签名一致，任何新版本都能直接覆盖安装、保留数据。这套签名仅供自用学习，**不要用于应用商店发布**；要上架时换用自己的私有 keystore 即可。首次从旧的 debug 签名版切换过来时需要先卸载一次。
 - **最低系统**：Android 8.0（API 26）及以上；网页版需要现代 Chrome / Edge / Safari。
 - **默认离线**：除手动触发的云端同步（WebDAV HTTPS）和局域网同步外不访问网络；唯一权限 `INTERNET` 用于云端同步及同一 Wi-Fi 下两台设备直连（本机临时 HTTP 服务 + UDP 发现，并允许明文 HTTP 访问局域网）；无存储权限，题库文件通过系统文件选择器（SAF）读取。
 - **数据位置**：IndexedDB（题库、题目、错题、笔记、作答记录、考试记录）+ localStorage（进行中的练习 / 考试会话、云同步配置）。卸载应用或清除站点数据会清空，请知悉。Release 包不开启 WebView 远程调试，且关闭系统自动备份（`allowBackup=false`），避免本机云同步应用密码随备份导出；网页版不使用该原生桥。
