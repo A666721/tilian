@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
@@ -21,7 +23,7 @@ android {
     //     tilian.key.password=你的key密码
     // GitHub Actions：由 secrets TILIAN_KEYSTORE_BASE64 / TILIAN_KEYSTORE_PASSWORD / TILIAN_KEY_PASSWORD 注入。
     val keystoreFile = rootProject.file("tilian.keystore")
-    val localProps = java.util.Properties().apply {
+    val localProps = Properties().apply {
         val f = rootProject.file("local.properties")
         if (f.exists()) f.inputStream().use { load(it) }
     }
